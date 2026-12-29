@@ -82,6 +82,21 @@ describe('ErrorLog', () => {
     expect(target.console.error).toBe(original);
   });
 
+  it('believes Foundry when it names the package of a failed hook listener', () => {
+    const log = new ErrorLog();
+    const fail = (name: string) => {
+      const error = new Error('no combatants');
+      error.stack = `[Detected 1 package: ${name}]\n${stack('scripts/foundry.mjs', 'modules/lib-wrapper/l.js', 'modules/foundry-mcp-bridge/dist/x.js')}`;
+      log.record('error', [error], undefined);
+    };
+    fail('pf2e-kineticists-companion(2.1.3)');
+    fail('system:pf2e(8.7.2)');
+    expect(Object.keys(log.read().bySource).sort()).toEqual([
+      'module:pf2e-kineticists-companion',
+      'system:pf2e',
+    ]);
+  });
+
   it('records uncaught errors and rejections', () => {
     const listeners: Record<string, (event: any) => void> = {};
     const target: any = {

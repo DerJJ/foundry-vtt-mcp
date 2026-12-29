@@ -161,8 +161,13 @@ export class ErrorLog {
       const error = args.find(arg => arg instanceof Error);
       // Where the error was thrown says more than where it was logged.
       const fromError = error?.stack ? sourceOfStack(error.stack) : 'unknown';
-      const source =
+      const fromStack =
         fromError !== 'unknown' && fromError !== 'core' ? fromError : sourceOfStack(callStack);
+      // Foundry names the package itself when a hook listener fails, and then the stack is its own.
+      const named = /\[Detected 1 package: (system:)?([\w-]+)\(/.exec(
+        `${error?.message ?? ''}\n${error?.stack ?? ''}`
+      );
+      const source = named ? `${named[1] ? 'system' : 'module'}:${named[2]}` : fromStack;
       const message = args.map(describeValue).join(' ').slice(0, MAX_MESSAGE);
       const key = `${level}|${source}|${message}`;
       const existing = this.entries.get(key);
