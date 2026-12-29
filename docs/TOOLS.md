@@ -26,8 +26,8 @@ Any Foundry document, in the world or in a compendium pack: an actor, an item or
 | `schema` | read | all | type, subtype | The types of this world, or the fields, subtypes and an example of one type; also the kinds of item. |
 | `list` | read | all | **type**, subtype, kind, parent, pack, query, filter, fields, limit, offset | List documents of a type, in the world, inside a parent, or in a pack; paged. |
 | `get` | read | all | **type**, id, name, parent, pack, fields, maxChars | Read one document, or only some of its fields. A very large one is summarised. |
-| `create` | write | all | **type**, subtype, kind, parent, pack, folder, from, data | Create documents from data, or copy a compendium entry with from; inside a parent for embedded ones. |
-| `update` | write | all | **type**, subtype, id, name, parent, pack, folder, **data** | Change documents: one by id or name, or a list of changes that each carry an id. |
+| `create` | write | all | **type**, subtype, kind, parent, pack, folder, from, data, file | Create documents from data or a JSON file, or copy a compendium entry with from; inside a parent for embedded ones. |
+| `update` | write | all | **type**, subtype, id, name, parent, pack, folder, data, file | Change documents with data or a JSON file: one by id or name, or a list of changes that each carry an id. |
 | `delete` | delete | all | **type**, subtype, id, name, parent, pack, folder, confirm, deleteContents | Delete one document, or several with confirm; a folder, with or without its contents. |
 
 ## `actors`
@@ -161,6 +161,28 @@ The Foundry modules of this world: what is installed and what runs, and switchin
 | `list` | read | all | active, query, limit, offset | Installed modules with version, whether they run, and pendingReload for a switch that is not applied yet. |
 | `get` | read | all | **id** | One module: description, authors, compatibility, what it requires and who requires it. |
 | `set-active` | write | all | id, ids, **active**, withDependencies, withDependents | Switch modules on or off. Applied only after a reload of every browser. The bridge module itself cannot be switched off. |
+
+## `diagnostics`
+
+The GM browser, by module: its errors and warnings, and measuring its writes, messages, hook time and redraws.
+
+| Action | Risk | Game system | Parameters | Does |
+| --- | --- | --- | --- | --- |
+| `errors` | read | all | since, source, level, limit, clear | Errors and warnings, newest first, with their source (module:<id>, system:<id>, core). |
+| `measure-start` | read | all | label, maxMinutes | Start counting writes, messages, hook time per module and redraws. |
+| `measure-status` | read | all | top | The counts so far. |
+| `measure-stop` | read | all | top | Stop and return the counts by module. |
+
+## `ui`
+
+Windows of the GM browser: list, open a sheet, close, and press a button in a window or chat card as the GM. Reports what opened or closed, new messages and errors.
+
+| Action | Risk | Game system | Parameters | Does |
+| --- | --- | --- | --- | --- |
+| `windows` | read | all | all, maxChars | Open windows with id, document and buttons. |
+| `open` | read | all | uuid, documentType, name, waitMs, maxChars | Open a document's sheet; returns its text, buttons and errors. |
+| `close` | read | all | **window** | Close a window. |
+| `click` | delete | all | window, message, **button**, index, waitMs | Press a button. Needs Full access: a button can delete. |
 
 ## `macros`
 

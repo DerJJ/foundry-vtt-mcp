@@ -174,14 +174,16 @@ Once connected, ask Claude Desktop:
 
 ## Features
 
-- **15 domain tools** that let Claude read and change a Foundry world, each with several actions (see [docs/TOOLS.md](docs/TOOLS.md))
+- **17 domain tools** that let Claude read and change a Foundry world, each with several actions (see [docs/TOOLS.md](docs/TOOLS.md))
+- **Diagnostics**: errors and warnings in the GM browser by the module they came from, and a measurement of what each module writes, sends and spends time on, to find out what makes a game lag
+- **Windows**: open sheets, list dialogs and press their buttons or the buttons of chat cards, as the GM would
 - **One `documents` tool for plain changes**: list, read, create, change and delete any Foundry document at any depth: actors and the items, spells and effects on them, scenes and their walls, journals and their pages, playlists, macros, roll tables, folders, and the entries of compendium packs. `schema` shows the fields of a type for the world's game system.
 - **Game systems**: Pathfinder 2e and D&D 5e are verified; DSA5, WFRP4e, Cosmere RPG and Mongoose Traveller 2e are included and unverified. No action carries a system in its name: system differences are in `schema`.
 - **Character Management**: stats, abilities, inventory, spells and features of any actor
 - **Token Manipulation**: move tokens and manage status conditions
 - **Combat**: run the combat tracker, roll initiative, apply damage
 - **Enhanced Compendium Search**: instant filtering by CR, type, abilities, and more
-- **Content Creation**: quest journals and campaign dashboards, and any document through `documents`
+- **Content Creation**: quest journals and campaign dashboards, and any document through `documents`, also from a JSON file on your PC (`file`), for documents too large to pass in a message such as an exported character
 - **Modules and settings**: see which Foundry modules are installed and running and switch them on or off, reload the GM browser to apply it, and read or change Foundry settings (never the bridge's own)
 - **Interactive Dice System**: send different dice roll requests to players from Claude
 - **Actor Ownership**: manage player permissions for characters and tokens
@@ -192,25 +194,27 @@ Once connected, ask Claude Desktop:
 
 ## MCP Tools
 
-Fifteen tools, each taking `{ "action": "...", "params": { ... } }`. Ask a tool to `describe` itself to see its actions and, for one action, its parameters. Every action, and where each tool of v0.8.6 went, is in [docs/TOOLS.md](docs/TOOLS.md).
+Seventeen tools, each taking `{ "action": "...", "params": { ... } }`. Ask a tool to `describe` itself to see its actions and, for one action, its parameters. Every action, and where each tool of v0.8.6 went, is in [docs/TOOLS.md](docs/TOOLS.md).
 
-| Tool         | For                                                                                                                                                                             |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `world`      | world information, `capabilities` (game system, access level, what is switched on), reloading the GM browser                                                                    |
-| `documents`  | list, read, create, change and delete any document: actors and their items, scenes and their walls, journals, playlists, macros, folders, pack entries; `schema` for the fields |
-| `actors`     | a compact actor view, using items and casting spells, placing on the scene, ownership, party and creature cards                                                                 |
-| `compendium` | search packs, read an entry of any type, find creatures by criteria, make and delete world packs                                                                                |
-| `scenes`     | the current scene, switching, ping and pull players, weather and fog                                                                                                            |
-| `tokens`     | read and move tokens, status conditions                                                                                                                                         |
-| `combat`     | the combat tracker and applying damage                                                                                                                                          |
-| `chat`       | speak as an actor or the GM, read the chat log, GM rolls, roll tables, ask players to roll                                                                                      |
-| `journals`   | quests, campaign dashboards, searching journals                                                                                                                                 |
-| `modules`    | the installed and running Foundry modules, switching them on or off (applied after a reload)                                                                                    |
-| `settings`   | read and change Foundry settings (not the bridge's own, the module list, permissions or secrets)                                                                                |
-| `time`       | the Simple Calendar Reborn clock                                                                                                                                                |
-| `audio`      | playing playlists and sounds                                                                                                                                                    |
-| `macros`     | run macros and scripts (off unless "Allow script and macro execution" is on)                                                                                                    |
-| `images`     | upload local images; generate maps with ComfyUI (generation off unless switched on)                                                                                             |
+| Tool          | For                                                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `world`       | world information, `capabilities` (game system, access level, what is switched on), reloading the GM browser                                                                    |
+| `documents`   | list, read, create, change and delete any document: actors and their items, scenes and their walls, journals, playlists, macros, folders, pack entries; `schema` for the fields |
+| `actors`      | a compact actor view, using items and casting spells, placing on the scene, ownership, party and creature cards                                                                 |
+| `compendium`  | search packs, read an entry of any type, find creatures by criteria, make and delete world packs                                                                                |
+| `scenes`      | the current scene, switching, ping and pull players, weather and fog                                                                                                            |
+| `tokens`      | read and move tokens, status conditions                                                                                                                                         |
+| `combat`      | the combat tracker and applying damage                                                                                                                                          |
+| `chat`        | speak as an actor or the GM, read the chat log, GM rolls, roll tables, ask players to roll                                                                                      |
+| `journals`    | quests, campaign dashboards, searching journals                                                                                                                                 |
+| `modules`     | the installed and running Foundry modules, switching them on or off (applied after a reload)                                                                                    |
+| `settings`    | read and change Foundry settings (not the bridge's own, the module list, permissions or secrets)                                                                                |
+| `time`        | the Simple Calendar Reborn clock                                                                                                                                                |
+| `audio`       | playing playlists and sounds                                                                                                                                                    |
+| `macros`      | run macros and scripts (off unless "Allow script and macro execution" is on)                                                                                                    |
+| `images`      | upload local images; generate maps with ComfyUI (generation off unless switched on)                                                                                             |
+| `diagnostics` | errors and warnings of the GM browser by module; measuring its writes, socket messages, hook time per module and redraws                                                        |
+| `ui`          | the windows of the GM browser: list, open a sheet, close, press a button in a window or a chat card (click needs Full access)                                                   |
 
 ## Settings
 

@@ -4,6 +4,13 @@ This is a fork of [adambdooley/foundry-vtt-mcp](https://github.com/adambdooley/f
 
 **Upgrading from v0.8.6:** the 50 tools are replaced, with no aliases. The table in [docs/TOOLS.md](docs/TOOLS.md#migration-from-the-50-tools-of-v086) shows where every old tool went. Check the new world setting "Access level" (default: Read & write); the old "Allow Write Operations" is gone and is not carried over.
 
+### Added (after the restructure)
+
+- **`diagnostics` tool.** `errors` lists the errors and warnings of the GM browser with the module, system or core code they came from, counted per source; recording starts when the bridge module loads. `measure-start`, `measure-status` and `measure-stop` count, by module, the database writes and their size, socket messages, hook calls with the time each module's listeners take, redraws and long tasks. For finding what makes a game lag.
+- **`ui` tool.** `windows` lists the open windows with their buttons, `open` shows a document's sheet and reports its text and the errors it caused, `close` closes a window, and `click` presses a button in a window or a chat card as the GM would, reporting what opened or closed, new chat messages and errors. `click` needs Full access.
+- **`documents` `create` and `update` take `file`**: the server reads the data from a JSON file on its own machine, so large documents such as an exported character need not pass through the client.
+- The tool count limit in the tests is 17, and the listing budget 21,500 characters.
+
 ### Breaking
 
 - **50 tools became 15 domain tools** (`world`, `documents`, `actors`, `compendium`, `scenes`, `tokens`, `combat`, `chat`, `journals`, `modules`, `settings`, `time`, `audio`, `macros`, `images`), about 75 actions. Each takes `{ "action", "params" }`; `describe` returns the parameters of an action, or the actions of the world's game system. The tool descriptions and schemas a client loads shrink from about 75,000 to about 19,000 characters. The old tool names are gone with no aliases: [docs/TOOLS.md](docs/TOOLS.md) maps every old tool to its new tool and action. See ADR-0004.

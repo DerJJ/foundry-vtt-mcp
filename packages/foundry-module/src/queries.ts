@@ -22,6 +22,7 @@ import { LibraryQueries } from './queries/library.js';
 import { DocumentsQueries } from './queries/documents.js';
 import { ModulesQueries } from './queries/modules.js';
 import { SettingsQueries } from './queries/settings.js';
+import { DiagnosticsQueries } from './queries/diagnostics.js';
 import { DocumentsService } from './services/documents.js';
 
 /**
@@ -56,6 +57,7 @@ export class QueryHandlers {
       new LibraryQueries(this.dataAccess),
       new ModulesQueries(),
       new SettingsQueries(),
+      new DiagnosticsQueries(),
       new DocumentsQueries(
         new DocumentsService(this.dataAccess.library, () => this.dataAccess.items.getSystemSchema())
       ),

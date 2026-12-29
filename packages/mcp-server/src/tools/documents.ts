@@ -1,3 +1,6 @@
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
 import { z } from 'zod';
 import { FoundryClient } from '../foundry-client.js';
 import { Logger } from '../logger.js';
@@ -49,6 +52,7 @@ const requestSchema = z.object({
     })
     .optional(),
   data: z.any().optional(),
+  file: z.string().min(1).optional(),
   query: z.string().optional(),
   filter: z.record(z.unknown()).optional(),
   fields: z.array(z.string()).optional(),
@@ -138,8 +142,14 @@ export class DocumentsTools {
               description:
                 'The fields, as Foundry stores them (schema shows them). For create an object or a list of objects; ' +
                 'for update an object (applied to the document found by id or name) or a list where every object has an id. ' +
-                'Dotted keys work: {"system.hp.value": 3}. For a Folder update: {"name": "New"} to rename, {"parent": ["A","B"]} or {"parent": null} to move.',
+                'Dotted keys work: {"system.hp.value": 3}; "-=key": null deletes a key, "==key" replaces a value whole (for flags of modules).  For a Folder update: {"name": "New"} to rename, {"parent": ["A","B"]} or {"parent": null} to move.',
               oneOf: [{ type: 'object' }, { type: 'array', items: { type: 'object' } }],
+            },
+            file: {
+              type: 'string',
+              description:
+                'create and update: read data from a JSON file on the machine running this MCP server, instead of passing it in data. ' +
+                'The file holds an object or a list of objects, as a Foundry export does. For large documents such as an exported character.',
             },
             query: {
               type: 'string',
@@ -181,8 +191,21 @@ export class DocumentsTools {
 
   async handleDocuments(args: unknown): Promise<any> {
     const request = requestSchema.parse(args);
-    const { folder, ...rest } = request;
+    const { folder, file, ...rest } = request;
     const payload: Record<string, unknown> = { ...rest };
+
+    if (file !== undefined) {
+      if (request.action !== 'create' && request.action !== 'update') {
+        throw new Error('file works with create and update only.');
+      }
+      if (request.data !== undefined) throw new Error('Give data or file, not both.');
+      const data = await readDataFile(file);
+      payload['data'] = data;
+      request.data = data;
+    }
+    if (request.action === 'update' && request.data === undefined) {
+      throw new Error('update needs data or file.');
+    }
 
     if (folder !== undefined) payload['folderSegments'] = parseFolderPath(folder);
     // A folder is moved by naming its new parent as a path.
@@ -200,4 +223,43 @@ export class DocumentsTools {
     });
     return this.foundryClient.query('foundry-mcp-bridge.documents', payload);
   }
+}
+
+/** Data files can be large (an exported character is a few hundred KB); this keeps a mistake small. */
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+
+/** Reads the data of a create or update from a JSON file on this machine. */
+export async function readDataFile(file: string): Promise<unknown> {
+  const resolved = file.startsWith('~')
+    ? path.join(os.homedir(), file.slice(1))
+    : path.resolve(file);
+  let stat;
+  try {
+    stat = await fs.stat(resolved);
+  } catch (error) {
+    throw new Error(
+      `Cannot read the data file "${resolved}": ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  if (!stat.isFile()) throw new Error(`"${resolved}" is not a file.`);
+  if (stat.size > MAX_FILE_BYTES) {
+    throw new Error(
+      `"${resolved}" is ${Math.round(stat.size / 1024 / 1024)} MB; the limit is 64 MB.`
+    );
+  }
+  const text = (await fs.readFile(resolved, 'utf8')).replace(/^\uFEFF/, '');
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    throw new Error(
+      `"${resolved}" is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  const isObject = (value: unknown) =>
+    !!value && typeof value === 'object' && !Array.isArray(value);
+  if (!(isObject(data) || (Array.isArray(data) && data.every(isObject)))) {
+    throw new Error(`"${resolved}" must hold an object or a list of objects.`);
+  }
+  return data;
 }

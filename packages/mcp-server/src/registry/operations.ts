@@ -21,6 +21,7 @@ import { ActorPlacementTools } from '../tools/actor-placement.js';
 import { DocumentsTools } from '../tools/documents.js';
 import { ModulesTools } from '../tools/modules.js';
 import { SettingsTools } from '../tools/settings.js';
+import { DiagnosticsTools } from '../tools/diagnostics.js';
 import { CalendarClockTools } from '../tools/calendar-clock.js';
 import { DSA5JsonActorImporter } from '../systems/dsa5/json-actor-importer.js';
 import { bindMethods, ToolRegistry, type ToolDefinition } from './tool-registry.js';
@@ -224,6 +225,15 @@ function createOperationRegistry(deps: ToolRegistryDeps): ToolRegistry {
     handlers: bindMethods(settingsTools, {
       settings: 'handleSettings',
       'reload-browser': 'handleReloadBrowser',
+    }),
+  });
+
+  const diagnosticsTools = new DiagnosticsTools(base);
+  registry.registerModule({
+    definitions: diagnosticsTools.getToolDefinitions() as ToolDefinition[],
+    handlers: bindMethods(diagnosticsTools, {
+      diagnostics: 'handleDiagnostics',
+      ui: 'handleInterface',
     }),
   });
 

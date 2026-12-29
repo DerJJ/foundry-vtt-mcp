@@ -186,9 +186,10 @@ export const DOMAIN_TOOLS: readonly DomainToolSpec[] = [
           folder: false,
           from: false,
           data: false,
+          file: false,
         },
         summary:
-          'Create documents from data, or copy a compendium entry with from; inside a parent for embedded ones.',
+          'Create documents from data or a JSON file, or copy a compendium entry with from; inside a parent for embedded ones.',
       },
       update: {
         operation: 'documents',
@@ -202,9 +203,11 @@ export const DOMAIN_TOOLS: readonly DomainToolSpec[] = [
           parent: false,
           pack: false,
           folder: false,
-          data: true,
+          data: false,
+          file: false,
         },
-        summary: 'Change documents: one by id or name, or a list of changes that each carry an id.',
+        summary:
+          'Change documents with data or a JSON file: one by id or name, or a list of changes that each carry an id.',
       },
       delete: {
         operation: 'documents',
@@ -569,6 +572,79 @@ export const DOMAIN_TOOLS: readonly DomainToolSpec[] = [
         },
         summary:
           'Switch modules on or off. Applied only after a reload of every browser. The bridge module itself cannot be switched off.',
+      },
+    },
+  },
+
+  {
+    name: 'diagnostics',
+    purpose:
+      'The GM browser, by module: its errors and warnings, and measuring its writes, messages, hook time and redraws.',
+    actions: {
+      errors: {
+        operation: 'diagnostics',
+        risk: 'read',
+        fixed: { action: 'errors' },
+        params: { since: false, source: false, level: false, limit: false, clear: false },
+        summary:
+          'Errors and warnings, newest first, with their source (module:<id>, system:<id>, core).',
+      },
+      'measure-start': {
+        operation: 'diagnostics',
+        risk: 'read',
+        fixed: { action: 'measure-start' },
+        params: { label: false, maxMinutes: false },
+        summary: 'Start counting writes, messages, hook time per module and redraws.',
+      },
+      'measure-status': {
+        operation: 'diagnostics',
+        risk: 'read',
+        fixed: { action: 'measure-status' },
+        params: { top: false },
+        summary: 'The counts so far.',
+      },
+      'measure-stop': {
+        operation: 'diagnostics',
+        risk: 'read',
+        fixed: { action: 'measure-stop' },
+        params: { top: false },
+        summary: 'Stop and return the counts by module.',
+      },
+    },
+  },
+
+  {
+    name: 'ui',
+    purpose:
+      'Windows of the GM browser: list, open a sheet, close, and press a button in a window or chat card as the GM. Reports what opened or closed, new messages and errors.',
+    actions: {
+      windows: {
+        operation: 'ui',
+        risk: 'read',
+        fixed: { action: 'windows' },
+        params: { all: false, maxChars: false },
+        summary: 'Open windows with id, document and buttons.',
+      },
+      open: {
+        operation: 'ui',
+        risk: 'read',
+        fixed: { action: 'open' },
+        params: { uuid: false, documentType: false, name: false, waitMs: false, maxChars: false },
+        summary: "Open a document's sheet; returns its text, buttons and errors.",
+      },
+      close: {
+        operation: 'ui',
+        risk: 'read',
+        fixed: { action: 'close' },
+        params: { window: true },
+        summary: 'Close a window.',
+      },
+      click: {
+        operation: 'ui',
+        risk: 'delete',
+        fixed: { action: 'click' },
+        params: { window: false, message: false, button: true, index: false, waitMs: false },
+        summary: 'Press a button. Needs Full access: a button can delete.',
       },
     },
   },

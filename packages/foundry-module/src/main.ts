@@ -5,6 +5,10 @@ import { QueryHandlers } from './queries.js';
 import { ModuleSettings } from './settings.js';
 import { CampaignHooks } from './campaign-hooks.js';
 import { ComfyUIManager } from './comfyui-manager.js';
+import { installDiagnostics } from './services/diagnostics.js';
+
+// As early as possible: errors and hook registrations of other modules are recorded from here on.
+installDiagnostics();
 // Connection control now handled through settings menu
 
 /**

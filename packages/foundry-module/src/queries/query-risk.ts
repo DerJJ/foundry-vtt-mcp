@@ -71,6 +71,9 @@ export const QUERY_RISK: Readonly<Record<string, RiskOf>> = {
   ...Object.fromEntries(destructive.map(name => [name, 'delete' as Risk])),
   settings: (data: any): Risk => (data?.action === 'set' ? 'write' : 'read'),
   reloadClient: 'write' as Risk,
+  diagnostics: 'read' as Risk,
+  // A click does whatever the button does, a delete included, so it needs Full access.
+  ui: (data: any): Risk => (data?.action === 'click' ? 'delete' : 'read'),
   modules: (data: any): Risk => (data?.action === 'set-active' ? 'write' : 'read'),
   documents: (data: any): Risk =>
     data?.action === 'delete'

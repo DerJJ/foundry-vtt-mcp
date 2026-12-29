@@ -16,7 +16,8 @@ const actions = DOMAIN_TOOLS.flatMap(tool =>
 );
 
 /** What clients pay for in every session: all descriptions and schemas. A ceiling, not a goal. */
-const SURFACE_BUDGET_CHARS = 19_500;
+// Raised from 19,500 for the diagnostics and ui tools (about 1,900 characters).
+const SURFACE_BUDGET_CHARS = 21_500;
 
 describe('domain tool specs', () => {
   it('give every tool and every action in it a different name', () => {
@@ -69,7 +70,10 @@ describe('domain tool specs', () => {
 
   it('marks every action that deletes, and only those, with the delete risk', () => {
     for (const { tool, name, spec } of actions) {
-      const deletes = /^delete|^remove-from|-delete$|^end$|^reset-fog$/.test(name);
+      // ui.click presses any button, a delete included, so it carries the delete risk.
+      const deletes =
+        /^delete|^remove-from|-delete$|^end$|^reset-fog$/.test(name) ||
+        (tool === 'ui' && name === 'click');
       expect(spec.risk === 'delete', `${tool}.${name}`).toBe(deletes);
     }
   });
