@@ -10,7 +10,11 @@ This is a fork of [adambdooley/foundry-vtt-mcp](https://github.com/adambdooley/f
 - **`ui` tool.** `windows` lists the open windows with their buttons, `open` shows a document's sheet and reports its text and the errors it caused, `close` closes a window, and `click` presses a button in a window or a chat card as the GM would, reporting what opened or closed, new chat messages and errors. `click` needs Full access.
 - **`documents` `create` and `update` take `file`**: the server reads the data from a JSON file on its own machine, so large documents such as an exported character need not pass through the client.
 - **Fixed: a copy from a compendium goes into the folder that was asked for.** It kept the folder id of its pack, so `documents` `create` with `from` and `folder` left it unfiled.
-- `npm run test:live` covers the additions, takes `--world=<id>` to refuse any other world, and checks that the copies it made are really gone.
+- **Fixed: rolls meant for the GM were public on Foundry 14 with pf2e.** `chat` `gm-roll` for skills and saves (blind and GM), `combat` `initiative` and private roll requests passed the visibility under its Foundry 13 name, which pf2e 8.7 ignores.
+- **Fixed: `combat` `initiative` hung on pf2e**, waiting for a roll dialog in the GM browser.
+- **Fixed: `combat` `advance` could undo itself** when turns were changed in quick succession. It now waits until the updates of a turn change have arrived.
+- `diagnostics` `errors` believes Foundry when it names the package of a failed hook listener, instead of crediting the bridge. The last German messages are English.
+- `npm run test:live` runs a whole fight in a scene of its own (all eight `combat` actions and hidden rolls), covers the additions, takes `--world=<id>` to refuse any other world, and checks that the copies it made are really gone.
 - The tool count limit in the tests is 17, and the listing budget 21,500 characters.
 
 ### Breaking

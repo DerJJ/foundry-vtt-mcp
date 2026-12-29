@@ -7,8 +7,8 @@
 //   node scripts/live-check.mjs --chat     also posts one chat message (it cannot be deleted)
 //   node scripts/live-check.mjs --world=<id>   stops before the first change in any other world
 //
-// What it can only check with a human: combat needs tokens in a combat, ownership needs a
-// player user. Those steps report "skipped" with the reason instead of failing.
+// The fight runs in a scene of its own, and only while no fight runs in the active scene.
+// What it can only check with a human: ownership needs a player user. Those steps report "skipped" with the reason instead of failing.
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -46,6 +46,8 @@ async function call(tool, action, params = {}) {
 }
 
 async function step(name, run) {
+  const from = Date.now();
+  const count = results.length;
   try {
     const detail = await run();
     results.push({ name, status: 'pass', detail: typeof detail === 'string' ? detail : '' });
@@ -54,6 +56,8 @@ async function step(name, run) {
     else
       results.push({ name, status: 'FAIL', detail: String(error.message ?? error).slice(0, 220) });
   }
+  const seconds = (Date.now() - from) / 1000;
+  if (seconds >= 2) results[count].detail += ` [${seconds.toFixed(1)} s]`;
 }
 
 const expect = (condition, message) => {
@@ -507,6 +511,15 @@ if (canDelete) {
   });
 }
 
+// --- the chat before the writes, to remove the cards of this run at the end ------------------------
+const messageIds = async () =>
+  (
+    await call('macros', 'run-script', { code: 'return game.messages.map(m => m.id);' }).catch(
+      () => undefined
+    )
+  )?.result;
+const messagesBefore = await messageIds();
+
 // --- writes: create, change, delete ---------------------------------------------------------
 const created = [];
 const track = (type, id) => created.push({ type, id });
@@ -765,6 +778,265 @@ if (withChat) {
   results.push({ name: 'chat.post', status: 'skip', detail: 'run with --chat; the message stays' });
 }
 
+// --- a fight, in a scene of its own ---------------------------------------------------------------
+const fight = { orcs: [] };
+const inFight = { sceneIdentifier: `${PREFIX}-arena` };
+const fightStep = (name, run) =>
+  step(name, async () => {
+    if (!canDelete) skip('needs full access, to clean up');
+    if (fight.blocked) skip(fight.blocked);
+    return run();
+  });
+/** These actions answer a refusal with { success: false, error }. */
+const fightCall = async (action, params) => {
+  const answer = await call('combat', action, params);
+  if (answer?.success === false) throw new Error(answer.error);
+  return answer;
+};
+/** The rolls in chat that `run` caused, and how many users each is whispered to (0: everybody). */
+const rollCards = async run => {
+  // By id, not by time: this machine's clock and the server's need not agree.
+  const read = async known => {
+    const code = `const known = new Set(${JSON.stringify(known)});
+      return game.messages.filter(m => m.rolls.length && !known.has(m.id))
+        .map(m => ({ id: m.id, whisper: m.whisper.length, blind: m.blind }));`;
+    return (await call('macros', 'run-script', { code }).catch(() => undefined))?.result;
+  };
+  const known = (await read([]))?.map(m => m.id);
+  const answer = await run();
+  return { answer, cards: known && (await read(known)) };
+};
+const refuses = async (pattern, run) => {
+  try {
+    await run();
+  } catch (error) {
+    expect(pattern.test(error.message), `unexpected error: ${error.message}`);
+    return;
+  }
+  throw new Error(`accepted, but ${pattern} was expected`);
+};
+/** The combatants of an answer by token id. */
+const byToken = answer => new Map(answer.combat.combatants.map(c => [c.tokenId, c]));
+const hpAfter = answer => answer.results.map(r => r.after.value);
+
+await fightStep('combat.status (no fight yet)', async () => {
+  fight.blocked = 'the arena could not be set up';
+  if (hasScene && (await fightCall('status').catch(() => null))?.combat) {
+    fight.blocked = 'a fight is running in the active scene';
+    skip(fight.blocked);
+  }
+  const { windows } = await call('ui', 'windows');
+  fight.windows = windows.map(w => w.id);
+  const npc = (schema.types?.Actor?.subtypes ?? []).includes('npc') ? 'npc' : undefined;
+  if (!npc) {
+    fight.blocked = 'this system has no npc actors';
+    skip(fight.blocked);
+  }
+  const attributes = { hp: { value: 30, max: 30 } };
+  if (system === 'pf2e') attributes.weaknesses = [{ type: 'fire', value: 5 }];
+  const actors = await call('documents', 'create', {
+    type: 'Actor',
+    data: ['orc', 'hero'].map(n => ({
+      name: `${PREFIX}-${n}`,
+      type: npc,
+      // pf2e takes the side of a token from its actor.
+      system: {
+        attributes,
+        ...(system === 'pf2e' && n === 'hero' ? { details: { alliance: 'party' } } : {}),
+      },
+    })),
+  });
+  // By name: the answer need not have the order of the request.
+  const idsOf = (answer, n) =>
+    answer.created.filter(d => d.name.startsWith(`${PREFIX}-${n}`)).map(d => d.id);
+  const [orc] = idsOf(actors, 'orc');
+  const [hero] = idsOf(actors, 'hero');
+  track('Actor', orc);
+  track('Actor', hero);
+  const scene = await call('documents', 'create', {
+    type: 'Scene',
+    data: { name: inFight.sceneIdentifier, width: 1000, height: 1000 },
+  });
+  fight.scene = scene.created[0].id;
+  track('Scene', fight.scene);
+  const token = (n, actorId, x, disposition) => ({
+    name: `${PREFIX}-${n}`,
+    actorId,
+    x,
+    y: 200,
+    disposition,
+    actorLink: false,
+  });
+  const tokens = await call('documents', 'create', {
+    type: 'Token',
+    parent: { type: 'Scene', id: fight.scene },
+    data: [token('orc', orc, 200, -1), token('orc', orc, 400, -1), token('hero', hero, 600, 1)],
+  });
+  fight.orcs = idsOf(tokens, 'orc');
+  [fight.hero] = idsOf(tokens, 'hero');
+  expect(fight.orcs.length === 2 && fight.hero, 'tokens not created');
+  const status = await fightCall('status', inFight);
+  expect(status.success && status.combat === null, 'a new scene has a fight');
+  fight.blocked = undefined;
+});
+await fightStep('combat.add (by side, by token, not twice)', async () => {
+  const hostile = await fightCall('add', { ...inFight, include: 'hostile' });
+  fight.combat = hostile.combat?.id;
+  expect(fight.combat, 'no fight was created');
+  expect(
+    [...byToken(hostile).keys()].sort().join() === [...fight.orcs].sort().join(),
+    'hostile did not add exactly the two orcs'
+  );
+  for (let i = 0; i < 2; i++) {
+    const r = await fightCall('add', { ...inFight, targets: [fight.hero] });
+    expect(r.combat.id === fight.combat, 'a second fight was created');
+    expect(r.combat.combatants.length === 3, `${r.combat.combatants.length} combatants, not 3`);
+  }
+  await refuses(/targets or include/, () => fightCall('add', inFight));
+});
+await fightStep('combat.initiative (set and roll)', async () => {
+  const set = await fightCall('initiative', {
+    ...inFight,
+    mode: 'set',
+    targets: [fight.hero],
+    initiative: 99,
+  });
+  expect(byToken(set).get(fight.hero).initiative === 99, 'initiative not set');
+  await refuses(/needs initiative/, () =>
+    fightCall('initiative', { ...inFight, mode: 'set', targets: [fight.hero] })
+  );
+  const { answer: rolled, cards } = await rollCards(() =>
+    fightCall('initiative', { ...inFight, mode: 'roll', who: 'all' })
+  );
+  const all = byToken(rolled);
+  expect(
+    fight.orcs.every(id => typeof all.get(id).initiative === 'number'),
+    'the orcs have no initiative'
+  );
+  expect(all.get(fight.hero).initiative === 99, 'rolling changed an initiative that was set');
+  expect(rolled.combat.combatants[0].tokenId === fight.hero, 'not sorted by initiative');
+  if (!cards) return 'who sees the rolls was not checked: scripts are not allowed';
+  expect(cards.length > 0 && cards.every(c => c.whisper > 0), 'players can see the rolls');
+  return `${cards.length} rolls, GM only`;
+});
+await fightStep('chat.gm-roll stays hidden from the players', async () => {
+  const roll = { rollType: 'save', key: system === 'pf2e' ? 'will' : 'wis' };
+  if (!['pf2e', 'dnd5e'].includes(system)) skip('only for pf2e and dnd5e');
+  for (const visibility of ['blind', 'gm', 'none']) {
+    for (const what of [
+      { formula: '1d20', flavor: PREFIX },
+      { ...roll, ...inFight, targets: [fight.hero] },
+    ]) {
+      const { answer: r, cards } = await rollCards(() =>
+        call('chat', 'gm-roll', { ...what, visibility })
+      );
+      if (r.success === false) throw new Error(r.error);
+      if (!cards) skip('scripts are not allowed');
+      const name = `${what.formula ?? what.rollType} (${visibility})`;
+      expect(cards.length === (visibility === 'none' ? 0 : 1), `${name}: ${cards.length} cards`);
+      expect(
+        cards.every(c => c.whisper > 0 && c.blind === (visibility === 'blind')),
+        `${name} is visible to the players`
+      );
+    }
+  }
+});
+await fightStep('combat.advance (begin, turns, rounds)', async () => {
+  const go = async to => (await fightCall('advance', { ...inFight, to })).combat;
+  const at = c => `${c.round}/${c.turn}`;
+  const who = c => c.combatants.map(x => `${x.name.slice(-8)} ${x.initiative}`).join(', ');
+  const path = [];
+  const begun = await go('begin');
+  expect(begun.started && at(begun) === '1/0', `begin is at ${at(begun)}`);
+  expect(begun.combatants.find(c => c.current)?.tokenId === fight.hero, 'the highest is not first');
+  for (const [to, where] of [
+    ['next-turn', '1/1'],
+    ['previous-turn', '1/0'],
+    ['next-round', '2/0'],
+    ['previous-round', '1/0'],
+    ['next-turn', '1/1'],
+    ['next-turn', '1/2'],
+    ['next-turn', '2/0'],
+  ]) {
+    const c = await go(to);
+    path.push(`${to} ${at(c)}`);
+    // Going back a round lands on its last turn in some versions; only the round is fixed.
+    const ok = to === 'previous-round' ? c.round === 1 : at(c) === where;
+    expect(ok, `not ${where}: ${path.join(', ')} (${who(c)})`);
+    if (to === 'previous-round' && c.turn !== 0) {
+      for (let turn = c.turn; turn > 0; turn--) await go('previous-turn');
+    }
+  }
+});
+await fightStep('combat.apply-damage', async () => {
+  const [orc, other] = fight.orcs;
+  const hit = (amount, more = {}) =>
+    fightCall('apply-damage', { ...inFight, targets: [orc], amount, ...more });
+  expect(hpAfter(await hit(7))[0] === 23, 'untyped damage is wrong');
+  expect(hpAfter(await hit(5, { multiplier: 0.5 }))[0] === 21, 'half damage is not rounded down');
+  expect(
+    hpAfter(await hit(100, { type: 'healing' }))[0] === 30,
+    'healing does not stop at the maximum'
+  );
+  const temp = await hit(5, { type: 'temphp' });
+  expect(temp.results[0].after.temp === 5, 'no temporary HP');
+  const soaked = await hit(8);
+  expect(
+    soaked.results[0].after.value === 27 && soaked.results[0].after.temp === 0,
+    'temporary HP did not soak the damage'
+  );
+  if (system === 'pf2e') {
+    expect(hpAfter(await hit(10, { type: 'fire' }))[0] === 12, 'weakness to fire 5 did not count');
+  }
+  const status = byToken(await fightCall('status', inFight));
+  expect(status.get(other).hp.value === 30, 'the other orc was hurt as well');
+  // Some modules number tokens that share a name; then there is nothing ambiguous to refuse.
+  const names = fight.orcs.map(id => status.get(id).name);
+  if (names[0] === names[1]) {
+    const both = { targets: [names[0]] };
+    await refuses(/ambiguous/, () => hit(1, both));
+    const all = await hit(1, { ...both, allMatches: true });
+    expect(all.results.length === 2, 'allMatches missed one');
+  }
+  await refuses(/Unknown type/, () => hit(1, { type: 'no-such-type' }));
+  const down = await fightCall('apply-damage', { ...inFight, targets: [other], amount: 99 });
+  expect(down.results[0].down && down.results[0].after.value === 0, 'not down at 0 HP');
+});
+await fightStep('combat.defeated (on and off)', async () => {
+  const [orc] = fight.orcs;
+  const on = await fightCall('defeated', { ...inFight, targets: [orc] });
+  expect(byToken(on).get(orc).defeated === true, 'not defeated');
+  expect(byToken(on).get(fight.hero).defeated === false, 'the hero is defeated too');
+  const off = await fightCall('defeated', { ...inFight, targets: [orc], defeated: false });
+  expect(byToken(off).get(orc).defeated === false, 'still defeated');
+});
+await fightStep('combat.remove', async () => {
+  const [orc] = fight.orcs;
+  const r = await fightCall('remove', { ...inFight, targets: [orc] });
+  expect(!byToken(r).has(orc) && r.combat.combatants.length === 2, 'not removed');
+  await refuses(/not in the combat/, () => fightCall('remove', { ...inFight, targets: [orc] }));
+});
+await fightStep('combat.end', async () => {
+  const r = await fightCall('end', inFight);
+  expect(r.success && r.combat === null, 'the answer still has a fight');
+  expect((await fightCall('status', inFight)).combat === null, 'the fight is still there');
+  await refuses(/No combat/, () => fightCall('end', inFight));
+  fight.ended = true;
+});
+if (fight.combat) {
+  if (!fight.ended) {
+    await fightCall('end', inFight).catch(error => {
+      if (!/No combat/.test(error.message)) leftovers.push(`combat ${fight.combat}`);
+    });
+  }
+  // Systems and modules open windows (XP) and post cards (initiative, turns, damage) for a fight.
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  const { windows } = await call('ui', 'windows');
+  for (const w of windows.filter(w => !fight.windows.includes(w.id))) {
+    await call('ui', 'close', { window: w.id }).catch(() => undefined);
+  }
+}
+
 // --- data from a file, flags, diagnostics, windows ----------------------------------------------
 await step('documents.create + update from a file', async () => {
   if (!canWrite) skip('read only');
@@ -990,13 +1262,29 @@ for (const folder of [`${PREFIX}-folder`, `${PREFIX}-inner2`]) {
   }
 }
 
+// Initiative, dice, tables and the cards that modules post for a fight. Only new messages of this
+// GM that a system or module made, or that carry the test name: what someone typed stays.
+if (messagesBefore) {
+  const code = `const before = new Set(${JSON.stringify(messagesBefore)});
+    const mine = game.messages.filter(m => !before.has(m.id) && m.author === game.user &&
+      !/MCP execute-script/.test(m.content) && (m.rolls.length || Object.keys(m.flags).length ||
+      JSON.stringify(m.toObject()).includes('${PREFIX}')) && !m.content.includes('live check</b>'));
+    await ChatMessage.deleteDocuments(mine.map(m => m.id)); return mine.length;`;
+  const { result } = await call('macros', 'run-script', { code });
+  results.push({ name: 'clean up the chat cards', status: 'pass', detail: `${result} removed` });
+} else if (canWrite) {
+  leftovers.push('chat cards of this run (scripts are not allowed, so they stay)');
+}
+
 // --- report ---------------------------------------------------------------------------------
 const width = Math.max(...results.map(r => r.name.length));
 for (const r of results) {
   console.log(`${r.status.padEnd(5)} ${r.name.padEnd(width)}  ${r.detail}`);
 }
 // The chat message is announced; anything else left behind is a failure.
-const undeleted = canDelete ? leftovers.filter(l => !l.startsWith('one chat message')).length : 0;
+const undeleted = canDelete
+  ? leftovers.filter(l => !/^(one chat message|chat cards)/.test(l)).length
+  : 0;
 const failed = results.filter(r => r.status === 'FAIL').length + undeleted;
 console.log(
   `\n${results.filter(r => r.status === 'pass').length} passed, ${failed} failed, ` +
