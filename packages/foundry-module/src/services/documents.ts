@@ -127,6 +127,37 @@ export function deepMerge(base: any, overrides: any): any {
 }
 
 /** What is in a document that is too large to return whole, so that the caller can ask for parts. */
+/**
+ * Foundry 14 deletes a key with the `_del` operator and replaces a whole value with `_replace()`,
+ * neither of which can be written as JSON. The older spellings, `"-=key": null` and `"==key": value`,
+ * still work in v14 but log that they are no longer supported. This turns them into the operators
+ * where the operators exist (Foundry 14) and leaves them alone otherwise (Foundry 13).
+ */
+export function toUpdateOperators(data: any, g: any = globalThis): any {
+  const del = g._del;
+  const replace = typeof g._replace === 'function' ? g._replace : undefined;
+  if (del === undefined && !replace) return data;
+  const walk = (value: any): any => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
+      return value;
+    const out: Record<string, any> = {};
+    for (const [key, inner] of Object.entries(value)) {
+      const segments = key.split('.');
+      const last = segments[segments.length - 1] ?? '';
+      if (last.startsWith('-=') && del !== undefined) {
+        out[[...segments.slice(0, -1), last.slice(2)].join('.')] = del;
+      } else if (last.startsWith('==') && replace) {
+        out[[...segments.slice(0, -1), last.slice(2)].join('.')] = replace(inner);
+      } else {
+        out[key] = walk(inner);
+      }
+    }
+    return out;
+  };
+  return walk(data);
+}
+
 export function summarizeKeys(data: Record<string, any>): Record<string, string> {
   const describe = (value: unknown): string => {
     const size = JSON.stringify(value)?.length ?? 0;
@@ -648,6 +679,10 @@ export class DocumentsService {
         updates[index] = data;
       });
     }
+
+    updates.forEach((update, index) => {
+      updates[index] = toUpdateOperators(update);
+    });
 
     let updated: any[];
     if (request.parent) {
