@@ -9,6 +9,8 @@ This is a fork of [adambdooley/foundry-vtt-mcp](https://github.com/adambdooley/f
 - **`diagnostics` tool.** `errors` lists the errors and warnings of the GM browser with the module, system or core code they came from, counted per source; recording starts when the bridge module loads. `measure-start`, `measure-status` and `measure-stop` count, by module, the database writes and their size, socket messages, hook calls with the time each module's listeners take, redraws and long tasks. For finding what makes a game lag.
 - **`ui` tool.** `windows` lists the open windows with their buttons, `open` shows a document's sheet and reports its text and the errors it caused, `close` closes a window, and `click` presses a button in a window or a chat card as the GM would, reporting what opened or closed, new chat messages and errors. `click` needs Full access.
 - **`documents` `create` and `update` take `file`**: the server reads the data from a JSON file on its own machine, so large documents such as an exported character need not pass through the client.
+- **Fixed: a copy from a compendium goes into the folder that was asked for.** It kept the folder id of its pack, so `documents` `create` with `from` and `folder` left it unfiled.
+- `npm run test:live` covers the additions, takes `--world=<id>` to refuse any other world, and checks that the copies it made are really gone.
 - The tool count limit in the tests is 17, and the listing budget 21,500 characters.
 
 ### Breaking

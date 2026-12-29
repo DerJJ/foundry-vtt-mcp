@@ -5,18 +5,22 @@
 //
 //   node scripts/live-check.mjs            read, create, change and delete test objects
 //   node scripts/live-check.mjs --chat     also posts one chat message (it cannot be deleted)
+//   node scripts/live-check.mjs --world=<id>   stops before the first change in any other world
 //
 // What it can only check with a human: combat needs tokens in a combat, ownership needs a
 // player user. Those steps report "skipped" with the reason instead of failing.
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PREFIX = 'zz-mcp-check';
 const withChat = process.argv.includes('--chat');
+const onlyWorld = process.argv.find(arg => arg.startsWith('--world='))?.slice('--world='.length);
 
 const transport = new StdioClientTransport({
   command: 'node',
@@ -86,6 +90,14 @@ if (caps) {
   await client.close();
   process.exit(1);
 }
+if (onlyWorld) {
+  const info = await call('world', 'info');
+  if (info?.id !== onlyWorld) {
+    console.log(`The connected world is "${info?.id}", not "${onlyWorld}". Nothing was changed.`);
+    await client.close();
+    process.exit(1);
+  }
+}
 const system = caps.system.id;
 const canWrite = caps.accessLevel.allows.includes('write');
 const canDelete = caps.accessLevel.allows.includes('delete');
@@ -111,6 +123,8 @@ for (const tool of [
   'audio',
   'macros',
   'images',
+  'diagnostics',
+  'ui',
 ]) {
   await step(`${tool}.describe`, async () => {
     const d = await call(tool, 'describe');
@@ -475,12 +489,12 @@ async function deleteFolder(type, folder) {
 if (canDelete) {
   await step('clean up leftovers of earlier runs', async () => {
     const removed = [];
-    for (const type of ['Actor', 'Playlist', 'Macro', 'JournalEntry', 'RollTable', 'Scene']) {
+    for (const type of FOLDER_TYPES) {
       const n = await deleteByName(type, PREFIX);
       if (n) removed.push(`${n} ${type}`);
     }
     for (const type of FOLDER_TYPES) {
-      for (const folder of [IMPORT_FOLDER, `${PREFIX}-folder`]) {
+      for (const folder of [IMPORT_FOLDER, `${PREFIX}-folder`, `${PREFIX}-inner2`]) {
         try {
           await deleteFolder(type, folder);
           removed.push(`${type} folder`);
@@ -704,12 +718,12 @@ await step('documents (a folder: create, rename, move)', async () => {
     type: 'Folder',
     subtype: 'Actor',
     folder: `${PREFIX}-folder/inner`,
-    data: { name: 'inner2' },
+    data: { name: `${PREFIX}-inner2` },
   });
   await call('documents', 'update', {
     type: 'Folder',
     subtype: 'Actor',
-    folder: `${PREFIX}-folder/inner2`,
+    folder: `${PREFIX}-folder/${PREFIX}-inner2`,
     data: { parent: null },
   });
 });
@@ -751,10 +765,139 @@ if (withChat) {
   results.push({ name: 'chat.post', status: 'skip', detail: 'run with --chat; the message stays' });
 }
 
+// --- data from a file, flags, diagnostics, windows ----------------------------------------------
+await step('documents.create + update from a file', async () => {
+  if (!canWrite) skip('read only');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-live-check-'));
+  try {
+    const file = path.join(dir, 'item.json');
+    const note = 'x'.repeat(300_000);
+    const subtype = schema?.types?.Item?.subtypes?.[0];
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ name: `${PREFIX}-file`, type: subtype, flags: { world: { note } } })
+    );
+    const r = await call('documents', 'create', { type: 'Item', file });
+    const id = r.created?.[0]?.id;
+    expect(id, 'nothing created');
+    track('Item', id);
+    const g = await call('documents', 'get', { type: 'Item', id, fields: ['flags.world.note'] });
+    expect(g.data?.flags?.world?.note?.length === note.length, 'the file did not arrive whole');
+    fs.writeFileSync(file, JSON.stringify({ name: `${PREFIX}-file-b` }));
+    await call('documents', 'update', { type: 'Item', id, file });
+    const after = await call('documents', 'get', { type: 'Item', id, fields: ['name'] });
+    expect(after.data?.name === `${PREFIX}-file-b`, 'update from the file did not apply');
+    try {
+      await call('documents', 'create', { type: 'Item', file: path.join(dir, 'missing.json') });
+    } catch (error) {
+      expect(/Cannot read the data file/.test(error.message), `unexpected: ${error.message}`);
+      return '300 KB';
+    }
+    throw new Error('a missing file was accepted');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+await step('documents.update deletes and replaces flags', async () => {
+  if (!actorId) skip('no test actor');
+  const since = Date.now();
+  const target = { type: 'Actor', id: actorId };
+  const flags = { a: 1, b: { x: 1 }, c: { x: 1 } };
+  await call('documents', 'update', { ...target, data: { 'flags.world': flags } });
+  await call('documents', 'update', {
+    ...target,
+    data: { 'flags.world.-=a': null, 'flags.world.==b': { y: 2 }, 'flags.world.c': { y: 2 } },
+  });
+  const g = await call('documents', 'get', { ...target, fields: ['flags.world'] });
+  const got = JSON.stringify(g.data?.flags?.world);
+  expect(got === JSON.stringify({ b: { y: 2 }, c: { x: 1, y: 2 } }), `flags are ${got}`);
+  const log = await call('diagnostics', 'errors', { since, source: 'core' });
+  const complaints = log.entries.filter(e => /forced (deletion|replacement)/.test(e.message));
+  expect(complaints.length === 0, 'Foundry warned about the old syntax');
+});
+await step('diagnostics.errors', async () => {
+  const r = await call('diagnostics', 'errors', { limit: 5 });
+  expect(r.entries.length <= 5 && r.shown === r.entries.length, 'limit not applied');
+  expect(
+    r.entries.every(e => e.source && e.message && e.count > 0),
+    'an entry misses source, message or count'
+  );
+  return `${r.total} entries from ${Object.keys(r.bySource).length} sources`;
+});
+await step('diagnostics.measure-start, -status, -stop', async () => {
+  await call('diagnostics', 'measure-start', { label: PREFIX, maxMinutes: 2 });
+  let stopped;
+  try {
+    if (actorId) {
+      for (const value of [1, 2, 3]) {
+        const data = { 'flags.world.measured': value };
+        await call('documents', 'update', { type: 'Actor', id: actorId, data });
+      }
+    }
+    const status = await call('diagnostics', 'measure-status', { top: 3 });
+    expect(status.running === true && status.label === PREFIX, 'not running');
+  } finally {
+    stopped = await call('diagnostics', 'measure-stop', { top: 50 });
+  }
+  if (actorId) {
+    const writes = stopped.writes.find(w => w.key === 'module:foundry-mcp-bridge update Actor');
+    expect(writes?.count === 3, `3 updates were counted as ${writes?.count ?? 0}`);
+    expect(stopped.totals.socketMessages >= 3, 'socket messages not counted');
+  }
+  const after = await call('diagnostics', 'measure-status');
+  expect(after.running === false, 'still running after measure-stop');
+  return `${stopped.totals.writes} writes, ${stopped.totals.hookCalls} hook calls`;
+});
+await step('ui.open, windows, click, close', async () => {
+  if (!actorId) skip('no test actor');
+  const opened = await call('ui', 'open', { uuid: `Actor.${actorId}`, waitMs: 800 });
+  expect(opened.rendered && opened.window?.id, 'the sheet did not open');
+  const window = opened.window.id;
+  try {
+    const { windows } = await call('ui', 'windows');
+    const mine = windows.find(w => w.id === window);
+    expect(mine?.document?.uuid === `Actor.${actorId}`, 'the sheet is not listed');
+    const miss = await call('ui', 'click', { window, button: `${PREFIX}-none` });
+    expect(miss.clicked === false && miss.buttons.length > 0, 'a missing button was not reported');
+  } catch (error) {
+    // Below full access the click is refused, which is what it should do.
+    if (canDelete || !/access/i.test(error.message)) throw error;
+  } finally {
+    await call('ui', 'close', { window });
+  }
+  const { windows } = await call('ui', 'windows');
+  expect(!windows.some(w => w.id === window), 'the sheet is still open');
+  return `${opened.window.class}, ${opened.errors.length} errors while opening`;
+});
+await step('ui.click presses a button in a dialog', async () => {
+  if (!canDelete) skip('needs full access');
+  // Foundry's own "create a folder" style dialogs differ per version; a script opens a plain one.
+  const code = `foundry.applications.api.DialogV2.wait({ window: { title: '${PREFIX}-dialog' },
+    content: '<p>live check</p>', rejectClose: false,
+    buttons: [{ action: 'yes', label: 'Yes', callback: () => { globalThis.mcpLiveCheck = 'yes'; } },
+              { action: 'no', label: 'No', callback: () => { globalThis.mcpLiveCheck = 'no'; } }] });
+    await new Promise(resolve => setTimeout(resolve, 500));`;
+  try {
+    await call('macros', 'run-script', { code });
+  } catch (error) {
+    skip(`scripts are not allowed: ${String(error.message).slice(0, 60)}`);
+  }
+  const { windows } = await call('ui', 'windows');
+  const dialog = windows.find(w => w.title === `${PREFIX}-dialog`);
+  expect(dialog?.kind === 'dialog', 'the dialog is not listed as one');
+  const r = await call('ui', 'click', { window: dialog.id, button: 'yes' });
+  expect(r.clicked && r.closed.includes(dialog.id), 'the dialog did not close');
+  const answer = await call('macros', 'run-script', {
+    code: 'const a = globalThis.mcpLiveCheck; delete globalThis.mcpLiveCheck; return a;',
+  });
+  expect(answer.result === 'yes', `the dialog answered ${answer.result}`);
+});
+
 // --- copies from compendiums into a throwaway folder -----------------------------------------------
 // Each copy goes into one folder per document type; deleting the folders with their contents
 // at the end removes everything again.
 const importedTypes = [];
+const imported = [];
 for (const type of [
   'Item',
   'Actor',
@@ -775,7 +918,13 @@ for (const type of [
       folder: IMPORT_FOLDER,
     });
     importedTypes.push(type);
-    expect(r?.success && r.created?.[0]?.id, 'nothing created');
+    const id = r?.created?.[0]?.id;
+    expect(r?.success && id, 'nothing created');
+    imported.push({ type, id });
+    const { folders = [] } = await call('documents', 'list', { type: 'Folder', subtype: type });
+    const folder = folders.find(f => f.path === IMPORT_FOLDER);
+    const g = await call('documents', 'get', { type, id, fields: ['folder'] });
+    expect(folder && g.data?.folder === folder.id, 'the copy is not in the folder asked for');
     return r.created[0].name;
   });
 }
@@ -822,8 +971,17 @@ for (const type of importedTypes) {
     );
   }
 }
+// Deleting a folder must have taken its contents along: look, rather than trust the answer.
+for (const { type, id } of imported) {
+  try {
+    await call('documents', 'get', { type, id, fields: ['name'] });
+    leftovers.push(`${type} ${id}: still there after its folder was deleted`);
+  } catch {
+    // gone, as it should be
+  }
+}
 // the folders made by the folder step
-for (const folder of [`${PREFIX}-folder`, 'inner2']) {
+for (const folder of [`${PREFIX}-folder`, `${PREFIX}-inner2`]) {
   try {
     if (!canDelete) throw new Error('no delete access');
     await deleteFolder('Actor', folder);
@@ -837,7 +995,9 @@ const width = Math.max(...results.map(r => r.name.length));
 for (const r of results) {
   console.log(`${r.status.padEnd(5)} ${r.name.padEnd(width)}  ${r.detail}`);
 }
-const failed = results.filter(r => r.status === 'FAIL').length;
+// The chat message is announced; anything else left behind is a failure.
+const undeleted = canDelete ? leftovers.filter(l => !l.startsWith('one chat message')).length : 0;
+const failed = results.filter(r => r.status === 'FAIL').length + undeleted;
 console.log(
   `\n${results.filter(r => r.status === 'pass').length} passed, ${failed} failed, ` +
     `${results.filter(r => r.status === 'skip').length} skipped (${system}, ${caps.accessLevel.label})`

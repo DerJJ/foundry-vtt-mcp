@@ -534,10 +534,12 @@ export class DocumentsService {
       throw new Error(`The source is a ${source.documentName}, not a ${type}.`);
     }
     const converted = (game as any).collections?.get(type)?.fromCompendium?.(source);
-    if (converted) return converted;
-    const raw = source.toObject();
-    delete raw._id;
-    return raw;
+    const data = converted ?? source.toObject();
+    if (!converted) delete data._id;
+    // The folder of the source is a folder of its pack: it means nothing where the copy goes, and
+    // it would win over the folder that was asked for.
+    delete data.folder;
+    return data;
   }
 
   private async create(request: DocumentsRequest): Promise<any> {

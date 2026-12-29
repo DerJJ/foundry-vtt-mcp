@@ -127,7 +127,13 @@ function setup(options: { locked?: boolean } = {}) {
       [
         'Actor',
         Object.assign(actors, {
-          fromCompendium: (d: any) => ({ name: d.name, type: d.type, system: d.system }),
+          // Foundry keeps the id of the folder the entry has inside its pack.
+          fromCompendium: (d: any) => ({
+            name: d.name,
+            type: d.type,
+            system: d.system,
+            folder: 'packFolder',
+          }),
         }),
       ],
     ]),
@@ -256,6 +262,19 @@ describe('DocumentsService', () => {
       });
       expect(ActorClass.createDocuments).toHaveBeenCalledWith([
         { name: 'Gruk', type: 'npc', system: { cr: 1 } },
+      ]);
+    });
+
+    it('files a copy from a pack in the folder that was asked for', async () => {
+      const { service, ActorClass } = setup();
+      await service.run({
+        action: 'create',
+        type: 'Actor',
+        from: { packId: 'world.mine', itemId: 'p1' },
+        folderSegments: ['Monsters'],
+      });
+      expect(ActorClass.createDocuments).toHaveBeenCalledWith([
+        { name: 'Pack Goblin', type: 'npc', system: { cr: 1 }, folder: 'folder1' },
       ]);
     });
 
