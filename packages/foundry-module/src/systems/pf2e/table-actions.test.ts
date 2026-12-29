@@ -18,7 +18,6 @@ function makeHelpers(actors: any[], partyActors: any[] = actors): TableHelpers {
     partyActors: () => partyActors,
     statusName: (id: string) => id,
     natural: (roll: any) => roll?.dice?.find((d: any) => d.faces === 20)?.total ?? null,
-    rollModes: { blind: 'blindroll', gm: 'gmroll' },
   } as unknown as TableHelpers;
 }
 

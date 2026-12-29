@@ -4,6 +4,8 @@
  * through the bridge and are restricted to GMs by the query guard.
  */
 
+import { changeTurn } from './combat-settle.js';
+import { visibilityOption } from './roll-visibility.js';
 import { applyDamagePf2e, gmRollPf2e, partyStatusPf2e } from '../systems/pf2e/table-actions.js';
 
 const g = (): any => (globalThis as any).game;
@@ -172,14 +174,16 @@ export async function combatControl(data: any): Promise<any> {
   if (!combat) throw new Error(`No combat on scene ${scene.name}`);
 
   const combatantsOf = (targets: string[] | undefined) => {
-    if (!targets?.length) throw new Error(`${action} braucht targets`);
+    if (!targets?.length) throw new Error(`${action} needs targets`);
     return resolveTargets(scene, targets, { allMatches: true }).map(t => {
       const c = combat.combatants.find((cb: any) => cb.tokenId === t.token?.id);
       if (!c) throw new Error(`${t.name} is not in the combat`);
       return c;
     });
   };
-  const gmRoll = { messageOptions: { rollMode: 'gmroll' } };
+  // pf2e reads skipDialog and would otherwise wait for a dialog in the GM's browser.
+  const gmOnly = visibilityOption('gm');
+  const gmRoll = { skipDialog: true, ...gmOnly, messageOptions: gmOnly };
 
   switch (action) {
     case 'remove':
@@ -200,23 +204,23 @@ export async function combatControl(data: any): Promise<any> {
       break;
     }
     case 'set-initiative':
-      if (typeof data.initiative !== 'number') throw new Error('set-initiative braucht initiative');
+      if (typeof data.initiative !== 'number') throw new Error('set-initiative needs initiative');
       for (const c of combatantsOf(data.targets)) await combat.setInitiative(c.id, data.initiative);
       break;
     case 'begin':
-      await combat.startCombat();
+      await changeTurn(combat.id, () => combat.startCombat());
       break;
     case 'next-turn':
-      await combat.nextTurn();
+      await changeTurn(combat.id, () => combat.nextTurn());
       break;
     case 'previous-turn':
-      await combat.previousTurn();
+      await changeTurn(combat.id, () => combat.previousTurn());
       break;
     case 'next-round':
-      await combat.nextRound();
+      await changeTurn(combat.id, () => combat.nextRound());
       break;
     case 'previous-round':
-      await combat.previousRound();
+      await changeTurn(combat.id, () => combat.previousRound());
       break;
     case 'defeated': {
       const defeated = data.defeated !== false;
@@ -350,12 +354,6 @@ async function partyStatus5e(data: any): Promise<any> {
 
 // ══════════ Hidden rolls ══════════
 
-const ROLL_MODES: Record<string, string> = {
-  public: 'publicroll',
-  gm: 'gmroll',
-  blind: 'blindroll',
-};
-
 const natural = (roll: any): number | null => {
   const d20 = roll?.dice?.find((d: any) => d.faces === 20);
   return d20 ? d20.total : null;
@@ -364,13 +362,13 @@ const natural = (roll: any): number | null => {
 async function gmRoll5e(data: any): Promise<any> {
   requireGM();
   const visibility = data.visibility ?? 'blind';
-  const rollMode = ROLL_MODES[visibility];
   const toChat = visibility !== 'none';
 
   if (data.formula) {
     const Roll = (globalThis as any).Roll;
     const roll = await new Roll(data.formula).evaluate();
-    if (toChat) await roll.toMessage({ flavor: data.flavor ?? 'Hidden roll' }, { rollMode });
+    if (toChat)
+      await roll.toMessage({ flavor: data.flavor ?? 'Hidden roll' }, visibilityOption(visibility));
     return {
       success: true,
       formula: roll.formula,
@@ -399,7 +397,7 @@ async function gmRoll5e(data: any): Promise<any> {
     disadvantage: data.advantageMode === 'disadvantage',
   };
   const dialog = { configure: false };
-  const message = { rollMode, create: toChat };
+  const message = { ...visibilityOption(visibility), create: toChat };
   const results = [];
   for (const e of entries) {
     const a = e.actor;
@@ -448,7 +446,7 @@ export async function rollTable(data: any): Promise<any> {
     return { success: true, count: tables.length, tables: tables.slice(0, 100) };
   }
   const ident = String(data.table ?? '');
-  if (!ident) throw new Error('roll braucht table');
+  if (!ident) throw new Error('roll needs table');
   let table = g().tables.get(ident) ?? g().tables.find((t: any) => ci(t.name, ident));
   if (!table && ident.includes('.')) table = await (globalThis as any).fromUuid(ident);
   if (!table) {
@@ -469,7 +467,7 @@ export async function rollTable(data: any): Promise<any> {
   }
   const visibility = data.visibility ?? 'gm';
   const draw = await table.draw({
-    rollMode: ROLL_MODES[visibility] ?? 'gmroll',
+    ...visibilityOption(visibility),
     displayChat: visibility !== 'none',
   });
   return {
@@ -704,7 +702,6 @@ export interface TableHelpers {
   partyActors: typeof partyActors;
   statusName: typeof statusName;
   natural: typeof natural;
-  rollModes: Record<string, string>;
 }
 
 const helpers = (): TableHelpers => ({
@@ -715,7 +712,6 @@ const helpers = (): TableHelpers => ({
   partyActors,
   statusName,
   natural,
-  rollModes: ROLL_MODES,
 });
 
 const isPf2e = (): boolean => g().system?.id === 'pf2e';

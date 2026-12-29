@@ -3,6 +3,7 @@
  * the pf2e system; everything else keeps the dnd5e implementation.
  */
 
+import { visibilityOption } from '../../services/roll-visibility.js';
 import type { TableHelpers } from '../../services/table-actions.js';
 
 const g = (): any => (globalThis as any).game;
@@ -137,7 +138,6 @@ export async function partyStatusPf2e(data: any, h: TableHelpers): Promise<any> 
 export async function gmRollPf2e(data: any, h: TableHelpers): Promise<any> {
   h.requireGM();
   const visibility = data.visibility ?? 'blind';
-  const rollMode = h.rollModes[visibility];
   const toChat = visibility !== 'none';
 
   if (!data.rollType || !data.targets?.length)
@@ -177,7 +177,11 @@ export async function gmRollPf2e(data: any, h: TableHelpers): Promise<any> {
       });
       continue;
     }
-    const roll = await statistic.roll({ skipDialog: true, rollMode, createMessage: toChat });
+    const roll = await statistic.roll({
+      skipDialog: true,
+      ...visibilityOption(visibility),
+      createMessage: toChat,
+    });
     results.push({
       name: e.name,
       total: roll?.total ?? null,

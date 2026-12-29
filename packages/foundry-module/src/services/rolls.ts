@@ -1,3 +1,4 @@
+import { visibilityOption } from './roll-visibility.js';
 import { MODULE_ID } from '../constants.js';
 import { validateFoundryState } from './support.js';
 import { escapeHTML } from '../escape-html.js';
@@ -871,7 +872,7 @@ export class RollService {
       if (!statistic || typeof statistic.roll !== 'function') return 'skip';
       const dc = Number(button.data('dc'));
       const result = await statistic.roll({
-        rollMode: isPublic ? 'publicroll' : 'gmroll',
+        ...visibilityOption(isPublic ? 'public' : 'gm'),
         ...(Number.isFinite(dc) && button.data('dc') !== '' ? { dc: { value: dc } } : {}),
       });
       return result ? 'rolled' : 'cancelled';
@@ -926,7 +927,7 @@ export class RollService {
       mode === 'normal'
         ? { configure: true }
         : { configure: true, options: { defaultButton: mode } };
-    const message = { rollMode: isPublic ? 'publicroll' : 'gmroll' };
+    const message = visibilityOption(isPublic ? 'public' : 'gm');
     let result: any;
     if (type === 'skill') {
       const skill = SKILLS[target] || target;

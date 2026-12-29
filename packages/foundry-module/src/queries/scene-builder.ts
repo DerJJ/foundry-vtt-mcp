@@ -13,9 +13,9 @@ export class SceneBuilderQueries implements QueryGroup {
     const gmCheck = validateGMAccess();
     if (!gmCheck.allowed) return { error: 'Access denied', success: false };
     const api = (globalThis as any).SimpleCalendar?.api;
-    if (!api) return { success: false, error: 'Simple Calendar Reborn ist nicht aktiv' };
+    if (!api) return { success: false, error: 'Simple Calendar Reborn is not active' };
     if (!api.isPrimaryGM())
-      return { success: false, error: 'Dieser Browser ist nicht der Haupt-GM von Simple Calendar' };
+      return { success: false, error: 'This browser is not the primary GM of Simple Calendar' };
     if (data.action === 'start') api.startClock();
     else if (data.action === 'pause') api.pauseClock();
     else if (data.action === 'stop') api.stopClock();
