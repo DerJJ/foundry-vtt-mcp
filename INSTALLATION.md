@@ -15,7 +15,7 @@ AI client ──stdio──> MCP server ──:31415──> Foundry module (GM b
 
 ## Prerequisites
 
-- **Foundry VTT** v13 or v14, with a GM logged in. Verified on Pathfinder 2e 8.7.0 and D&D 5e 6.0.6. Other systems are included but not verified, see [docs/adr/0006-game-systems-as-packs.md](docs/adr/0006-game-systems-as-packs.md).
+- **Foundry VTT** v13 or v14, with a GM logged in. Verified on Pathfinder 2e 8.7.2 and D&D 5e 6.0.6. Other systems are included but not verified, see [docs/adr/0006-game-systems-as-packs.md](docs/adr/0006-game-systems-as-packs.md).
 - **An MCP client**: Claude Desktop or Claude Code (any client that starts MCP servers over stdio works).
 - **Node.js 18+** for a manual installation. The Windows installer brings its own.
 
@@ -29,7 +29,9 @@ Check the module settings after the update:
 - **Allow script and macro execution** is off and stays off until you switch it on.
 - **Image generation (ComfyUI)** is off by default.
 
-## Option 1: Windows installer
+> **No releases yet.** This fork publishes no GitHub releases at the moment, so the installer and the manifest URL do not work. Install from source as described in the [README](README.md#installation); the steps below cover the same ground in less detail.
+
+## Option 1: Windows installer (needs a release)
 
 1. Download the latest `FoundryMCPServer-Setup.exe` from [Releases](https://github.com/DerJJ/foundry-vtt-mcp/releases).
 2. Run it. It installs the MCP server with its own Node.js runtime, configures Claude Desktop and optionally installs the Foundry module.
@@ -38,21 +40,22 @@ Check the module settings after the update:
 
 ## Option 2: Manual installation
 
-### The Foundry module
-
-1. In Foundry, open **Add-on Modules** and choose **Install Module**.
-2. Paste this manifest URL at the bottom and click **Install**:
-   `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json`
-3. Enable "Foundry MCP Bridge" in your world's Module Management.
-
-### The MCP server
+### Build
 
 ```bash
 git clone https://github.com/DerJJ/foundry-vtt-mcp.git
 cd foundry-vtt-mcp
+git checkout refactor/documents-tool   # the current version; master is older
 npm install
 npm run build
 ```
+
+### The Foundry module
+
+1. Copy `module.json`, `dist/`, `lang/`, `styles/`, `templates/` and `scripts/` from `packages/foundry-module` into `Data/modules/foundry-mcp-bridge` of your Foundry installation. Keep that folder name.
+2. Restart the Foundry server, then enable "Foundry MCP Bridge" in your world's Module Management.
+
+Once a release exists, the manifest URL `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json` installs it through Foundry's **Install Module** dialog instead.
 
 ### Connect your AI client
 
@@ -71,7 +74,7 @@ npm run build
 
 If the file already has content, add the entry inside the existing `mcpServers` object instead of pasting the whole block; a second top-level `{ }` makes the file invalid JSON.
 
-**Claude Code:** `claude mcp add foundry-mcp -- node path/to/foundry-vtt-mcp/packages/mcp-server/dist/index.js`
+**Claude Code:** `claude mcp add --scope user foundry-mcp -- node /absolute/path/to/foundry-vtt-mcp/packages/mcp-server/dist/index.js` (`--scope user` makes it available in every folder)
 
 No environment variables are needed for a standard setup. The module connects on port `31415` (`FOUNDRY_PORT`; leave it unset). The control channel between the two server processes uses `31414`, and WebRTC signalling `31416`. To run a second server beside the first, set `FOUNDRY_MCP_CONTROL_PORT`, `FOUNDRY_PORT` and `FOUNDRY_WEBRTC_SIGNALING_PORT` to free ports (and the same port in the module settings).
 
