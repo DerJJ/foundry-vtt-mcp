@@ -894,26 +894,7 @@ export class QuestCreationTools {
    * Maintains professional styling by adding to the grid layout
    */
   private addNPCLinkToJournal(content: string, npcName: string, relationship: string): string {
-    const relationshipText = relationship.replace('_', ' ');
-
-    // Look for existing Related NPCs section in the grid
-    if (content.includes('<h3>Related NPCs</h3>')) {
-      // Add to existing NPC list
-      return content.replace(
-        '</ul></div></div>',
-        `<li><strong>${npcName}:</strong> ${relationshipText}</li></ul></div></div>`
-      );
-    } else {
-      // Find the end of the right column in the grid and add NPC section
-      if (content.includes('<h3>Rewards & Status</h3>')) {
-        const npcSection = `<li><strong>Related NPCs:</strong></li><li><strong>${npcName}:</strong> ${relationshipText}</li>`;
-        return content.replace('</ul></div></div>', `${npcSection}</ul></div></div>`);
-      } else {
-        // If no grid exists, add a new GM note section for NPCs
-        const npcSection = `<div class="gmnote"><p><strong>Related NPCs:</strong> ${npcName} (${relationshipText})</p></div>`;
-        return content.replace('</div></section>', npcSection + '</div></section>');
-      }
-    }
+    return addNpcLink(content, npcName, relationship.replace('_', ' '));
   }
 
   // REMOVED: Campaign analysis quest generation methods
@@ -1396,4 +1377,30 @@ export class QuestCreationTools {
 
     return content;
   }
+}
+
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/**
+ * Adds an NPC to the text of a quest. Foundry rewrites the HTML it stores (a "&" becomes "&amp;",
+ * tags get attributes), so this looks for the list to extend instead of for exact markup, and
+ * adds a note of its own where there is none. The NPC is always in the result.
+ */
+export function addNpcLink(content: string, npcName: string, relationship: string): string {
+  const entry = `<li><strong>${escapeHtml(npcName)}:</strong> ${escapeHtml(relationship)}</li>`;
+  const insert = (at: number, html: string) => content.slice(0, at) + html + content.slice(at);
+
+  const related = /Related NPCs:?/.exec(content);
+  const rewards = /<h3[^>]*>\s*Rewards\s*(?:&|&amp;)\s*Status\s*<\/h3>/.exec(content);
+  const anchor = related ?? rewards;
+  if (anchor) {
+    const end = content.indexOf('</ul>', anchor.index);
+    if (end !== -1) {
+      return insert(end, related ? entry : `<li><strong>Related NPCs:</strong></li>${entry}`);
+    }
+  }
+  const note = `<div class="gmnote"><p><strong>Related NPCs:</strong></p><ul>${entry}</ul></div>`;
+  const section = content.lastIndexOf('</section>');
+  return insert(section === -1 ? content.length : section, note);
 }
