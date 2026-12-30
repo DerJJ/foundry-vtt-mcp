@@ -6,7 +6,12 @@
 
 import { changeTurn } from './combat-settle.js';
 import { visibilityOption } from './roll-visibility.js';
-import { applyDamagePf2e, gmRollPf2e, partyStatusPf2e } from '../systems/pf2e/table-actions.js';
+import {
+  applyDamagePf2e,
+  creatureCardPf2e,
+  gmRollPf2e,
+  partyStatusPf2e,
+} from '../systems/pf2e/table-actions.js';
 
 const g = (): any => (globalThis as any).game;
 const cfg = (): any => (globalThis as any).CONFIG;
@@ -571,7 +576,16 @@ export async function sceneView(data: any): Promise<any> {
   }
   const pull = data.action === 'pull-players';
   const types = cfg().Canvas.pings.types;
-  const ok = await canvas.ping(point, { pull, style: pull ? types.PULL : types.PULSE });
+  // The promise ends with the animation, which never happens in a background tab. The ping is sent
+  // at once, so only a refusal is worth waiting for.
+  const shown: Promise<unknown> = Promise.resolve(
+    canvas.ping(point, { pull, style: pull ? types.PULL : types.PULSE })
+  );
+  shown.catch(() => undefined);
+  const ok = await Promise.race([
+    shown,
+    new Promise(resolve => setTimeout(() => resolve(true), 150)),
+  ]);
   if (ok === false) throw new Error('Point is outside the scene');
   return { success: true, scene: scene.name, point, pull };
 }
@@ -594,8 +608,10 @@ export async function creatureCard(data: any): Promise<any> {
       actor = await (globalThis as any).fromUuid(data.actor);
   }
   if (!actor) throw new Error('Give target (token) or actor (name, id, UUID)');
+  if (isPf2e()) return creatureCardPf2e(actor, token, helpers());
 
   const dnd = cfg().DND5E;
+  if (!dnd) throw new Error('creature-card works with dnd5e and pf2e only');
   const sys = actor.system ?? {};
   const attr = sys.attributes ?? {};
   const label = (map: any, key: string) => g().i18n.localize(map?.[key]?.label ?? key);

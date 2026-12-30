@@ -3,7 +3,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyDamagePf2e, gmRollPf2e, partyStatusPf2e } from './table-actions.js';
+import {
+  applyDamagePf2e,
+  checksIn,
+  creatureCardPf2e,
+  gmRollPf2e,
+  partyStatusPf2e,
+} from './table-actions.js';
 import type { TableHelpers } from '../../services/table-actions.js';
 
 function makeHelpers(actors: any[], partyActors: any[] = actors): TableHelpers {
@@ -217,5 +223,100 @@ describe('PF2e party-status', () => {
     });
     expect(pc.spellcasting[0]).toMatchObject({ tradition: 'primal', dc: 24, attack: 14 });
     expect(pc.spellcasting[0].slots).toEqual({ cantrip: '0/5', '2': '2/3' });
+  });
+});
+
+describe('PF2e creature-card', () => {
+  it('reads the DCs an ability asks for from its text', () => {
+    expect(
+      checksIn('@Check[will|dc:28] or @Check[type:fortitude|dc:20|basic], again @Check[will|dc:28]')
+    ).toEqual(['will DC 28', 'fortitude DC 20']);
+    expect(checksIn('@Check[flat] and nothing else')).toEqual([]);
+    expect(checksIn(undefined)).toEqual([]);
+  });
+
+  it('gives strikes with damage, saves, speeds, defences and spells', async () => {
+    const actor = makeActor({
+      type: 'npc',
+      level: 3,
+      size: 'sm',
+      saves: { fortitude: { mod: 9 }, reflex: { mod: 12 }, will: { mod: -1 } },
+      perception: { mod: 10, senses: [{ label: 'Darkvision' }] },
+      skills: {
+        stealth: { label: 'Stealth', mod: 10, rank: 1 },
+        arcana: { label: 'Arcana', mod: 0 },
+      },
+      conditions: [{ name: 'Frightened 1' }],
+      items: [
+        {
+          type: 'action',
+          name: 'Breath',
+          system: {
+            actionType: { value: 'action' },
+            actions: { value: 2 },
+            description: { value: '@Check[reflex|dc:20]' },
+          },
+        },
+        { type: 'action', name: 'Darkvision', system: { actionType: { value: 'passive' } } },
+      ],
+      spellcasting: {
+        contents: [
+          {
+            name: 'Innate',
+            statistic: { dc: { value: 17 }, check: { mod: 7 } },
+            spells: [{ name: 'Fear', rank: 1 }],
+          },
+          { name: 'Rituals', statistic: null },
+        ],
+      },
+    });
+    Object.assign(actor.system, {
+      movement: {
+        speeds: { land: { value: 15 }, fly: { value: 50 }, swim: null, travel: { value: 15 } },
+      },
+      actions: [
+        {
+          type: 'strike',
+          label: 'Mandibles',
+          totalModifier: 12,
+          traits: [{ label: 'Finesse' }],
+          damage: async (o: any) => (o.getFormula ? '1d10 + 3 piercing' : null),
+          critical: async () => {
+            throw new Error('no');
+          },
+        },
+      ],
+    });
+    actor.system.attributes.ac = { value: 19 };
+    actor.system.attributes.weaknesses = [{ label: 'holy 5' }];
+    const card = await creatureCardPf2e(actor, { id: 't1', name: 'Imp' }, makeHelpers([actor]));
+    expect(card).toMatchObject({
+      name: 'Imp',
+      level: 3,
+      ac: 19,
+      saves: { fortitude: '+9', reflex: '+12', will: '-1' },
+      skills: ['Stealth +10'],
+      speeds: ['land 15', 'fly 50'],
+      weaknesses: ['holy 5'],
+      strikes: [{ name: 'Mandibles', toHit: '+12', damage: '1d10 + 3 piercing', critical: null }],
+      abilities: [
+        { name: 'Breath', cost: 2, checks: ['reflex DC 20'] },
+        { name: 'Darkvision', cost: 'passive' },
+      ],
+      spellcasting: [{ name: 'Innate', dc: 17, attack: '+7', spells: ['Fear (1)'] }],
+      conditions: ['Frightened 1'],
+    });
+  });
+
+  it('does not fail on an actor without any of it', async () => {
+    const actor = { name: 'Loot', type: 'loot', system: {}, items: [] };
+    const card = await creatureCardPf2e(actor, null, makeHelpers([actor]));
+    expect(card).toMatchObject({
+      success: true,
+      hp: null,
+      ac: null,
+      strikes: [],
+      spellcasting: [],
+    });
   });
 });

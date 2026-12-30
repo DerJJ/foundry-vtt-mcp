@@ -739,6 +739,17 @@ export class ItemService {
           useError = err.message;
           console.error(`[foundry-mcp-bridge] Error casting ${item.name}:`, err);
         });
+      } else if (
+        systemId === 'pf2e' &&
+        item.type === 'consumable' &&
+        options.consume !== false &&
+        typeof itemAny.consume === 'function'
+      ) {
+        // PF2e: a potion is drunk, a scroll is cast. Posting its card alone would spend nothing.
+        itemAny.consume().catch((err: Error) => {
+          useError = err.message;
+          console.error(`[foundry-mcp-bridge] Error consuming ${item.name}:`, err);
+        });
       } else if (typeof itemAny.use === 'function') {
         // Check if item has a use() method (common in D&D 5e, PF2e)
         // D&D 5e and similar systems

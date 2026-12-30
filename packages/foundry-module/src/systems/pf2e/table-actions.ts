@@ -197,3 +197,104 @@ export async function gmRollPf2e(data: any, h: TableHelpers): Promise<any> {
     ...(warnings.length ? { warnings } : {}),
   };
 }
+
+// ── creature-card ──
+
+const signed = (n: number): string => (n >= 0 ? `+${n}` : String(n));
+
+/** The formula of a strike without rolling it; undefined when pf2e cannot tell. */
+async function formulaOf(roll: any): Promise<string | undefined> {
+  try {
+    const formula = await roll?.({ getFormula: true });
+    return typeof formula === 'string' && formula ? formula : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The saves and checks an ability asks for, such as "fortitude DC 22", from its text. */
+export function checksIn(description: unknown): string[] {
+  const found = new Set<string>();
+  for (const [, body] of String(description ?? '').matchAll(/@Check\[([^\]]+)\]/g)) {
+    const [kind, ...options] = (body ?? '').split('|');
+    const dc = options.find(option => option.startsWith('dc:'))?.slice(3);
+    if (kind && dc) found.add(`${kind.replace(/^type:/, '')} DC ${dc}`);
+  }
+  return [...found];
+}
+
+/** Compact stat block of a pf2e creature or character, from the values pf2e derived. */
+export async function creatureCardPf2e(actor: any, token: any, h: TableHelpers): Promise<any> {
+  const sys = actor.system ?? {};
+  const attr = sys.attributes ?? {};
+  const labels = (list: any): string[] =>
+    [...(list ?? [])].map((entry: any) => String(entry?.label ?? entry?.type ?? entry));
+
+  const strikes = [];
+  for (const strike of sys.actions ?? []) {
+    if (strike?.type !== 'strike' || strike.ready === false) continue;
+    strikes.push({
+      name: strike.label,
+      toHit: signed(strike.totalModifier ?? 0),
+      damage: (await formulaOf(strike.damage)) ?? null,
+      critical: (await formulaOf(strike.critical)) ?? null,
+      traits: labels(strike.traits),
+      ...(strike.additionalEffects?.length ? { effects: labels(strike.additionalEffects) } : {}),
+      ...(strike.item?.range?.increment ? { rangeIncrement: strike.item.range.increment } : {}),
+    });
+  }
+
+  const abilities = [...(actor.items ?? [])]
+    .filter((item: any) => item.type === 'action')
+    .map((item: any) => {
+      const kind = item.system?.actionType?.value ?? 'passive';
+      const checks = checksIn(item.system?.description?.value);
+      return {
+        name: item.name,
+        cost: kind === 'action' ? (item.system?.actions?.value ?? 1) : kind,
+        ...(checks.length ? { checks } : {}),
+      };
+    });
+
+  const spellcasting = [...(actor.spellcasting?.contents ?? [])]
+    .filter((entry: any) => entry?.statistic?.dc)
+    .map((entry: any) => ({
+      name: entry.name,
+      dc: entry.statistic.dc.value,
+      attack: signed(entry.statistic.check?.mod ?? 0),
+      spells: [...(entry.spells ?? [])].map((spell: any) => `${spell.name} (${spell.rank ?? 1})`),
+    }));
+
+  return {
+    success: true,
+    name: token?.name ?? actor.name,
+    tokenId: token?.id ?? null,
+    type: actor.type,
+    level: actor.level ?? sys.details?.level?.value ?? null,
+    rarity: sys.traits?.rarity ?? null,
+    size: actor.size ?? sys.traits?.size?.value ?? null,
+    traits: [...(sys.traits?.value ?? [])],
+    hp: h.hpOf(actor),
+    ac: attr.ac?.value ?? null,
+    perception: signed(actor.perception?.mod ?? 0),
+    senses: labels(actor.perception?.senses),
+    languages: [...(sys.details?.languages?.value ?? [])],
+    saves: Object.fromEntries(
+      ['fortitude', 'reflex', 'will'].map(key => [key, signed(actor.saves?.[key]?.mod ?? 0)])
+    ),
+    skills: Object.values<any>(actor.skills ?? {})
+      .filter(skill => skill?.rank || skill?.proficient)
+      .map(skill => `${skill.label} ${signed(skill.mod)}`),
+    // "travel" repeats the fastest of the others.
+    speeds: Object.entries<any>(sys.movement?.speeds ?? {})
+      .filter(([kind, speed]) => kind !== 'travel' && speed?.value > 0)
+      .map(([kind, speed]) => `${kind} ${speed.value}`),
+    immunities: labels(attr.immunities),
+    resistances: labels(attr.resistances),
+    weaknesses: labels(attr.weaknesses),
+    strikes,
+    abilities,
+    spellcasting,
+    conditions: [...(actor.conditions ?? [])].map((c: any) => c.name),
+  };
+}

@@ -273,7 +273,8 @@ export class TokenService {
       const conditions = this.getStatusEffectList();
       const condition = conditions.find(
         (c: any) =>
-          c.id === data.conditionId || c.name?.toLowerCase() === data.conditionId.toLowerCase()
+          c.id?.toLowerCase() === data.conditionId.toLowerCase() ||
+          this.conditionName(c).toLowerCase() === data.conditionId.toLowerCase()
       );
 
       if (!condition) {
@@ -358,7 +359,7 @@ export class TokenService {
         tokenId: token.id,
         tokenName: token.name,
         conditionId: data.conditionId,
-        conditionName: condition.name || condition.label || condition.id,
+        conditionName: this.conditionName(condition),
         isActive: data.active,
         active: data.active,
         message: data.active
@@ -383,6 +384,12 @@ export class TokenService {
    * lookup by id), but PF2e replaces it with a plain object keyed by condition slug, so
    * array methods on it threw in PF2e worlds.
    */
+  /** The name a person reads: systems store a localization key such as "PF2E.ConditionTypeBlinded". */
+  private conditionName(condition: any): string {
+    const name = String(condition.name || condition.label || condition.id || '');
+    return (game as any).i18n?.localize?.(name) ?? name;
+  }
+
   private getStatusEffectList(): any[] {
     const effects = (CONFIG as any).statusEffects;
     if (!effects) return [];
@@ -403,7 +410,7 @@ export class TokenService {
         gameSystem: game.system?.id,
         conditions: conditions.map((condition: any) => ({
           id: condition.id,
-          name: condition.name || condition.label || condition.id,
+          name: this.conditionName(condition),
           icon: condition.icon || condition.img,
           description: condition.description || '',
         })),
