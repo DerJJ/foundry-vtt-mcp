@@ -336,6 +336,9 @@ function copyFoundryModuleFiles() {
     console.log('   ✓ Generated maps directory created');
   }
 
+  // The licence has to travel with every copy
+  fs.copyFileSync(path.join(rootDir, 'LICENSE'), path.join(moduleDest, 'LICENSE'));
+
   // Copy module.json (required)
   const moduleJsonPath = path.join(moduleSource, 'module.json');
   if (fs.existsSync(moduleJsonPath)) {
@@ -354,7 +357,7 @@ function copyInstallerFiles() {
 
   // Copy license, readme, and third party notices
   fs.copyFileSync(
-    path.join(config.nsisDir, 'LICENSE.txt'),
+    path.join(__dirname, '..', 'LICENSE'),
     path.join(config.outputDir, 'LICENSE.txt')
   );
   fs.copyFileSync(

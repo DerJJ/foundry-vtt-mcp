@@ -845,6 +845,7 @@ Section "Foundry MCP Server" SecMain
   ; Install documentation
   File "README.txt"
   File "LICENSE.txt"
+  File "THIRD_PARTY_NOTICES.txt"
   
   ; Install icon for uninstaller
   File "icon.ico"

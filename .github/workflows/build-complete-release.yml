@@ -154,6 +154,10 @@ jobs:
         
         # Copy MCP server bundle
         Copy-Item "packages\mcp-server\dist\index.bundle.cjs" "$standalonePath\index.js"
+        # index.js starts the backend from the file next to it
+        Copy-Item "packages\mcp-server\dist\backend.bundle.cjs" $standalonePath
+        Copy-Item "packages\mcp-server\dist\THIRD_PARTY_LICENSES.txt" $standalonePath
+        Copy-Item "LICENSE" $standalonePath
         
         # Create package.json for standalone
         $standalonePackage = @{
@@ -423,6 +427,8 @@ jobs:
       run: |
         mkdir -p standalone-mcp-server
         cp packages/mcp-server/dist/index.bundle.cjs standalone-mcp-server/index.js
+        # index.js starts the backend from the file next to it
+        cp packages/mcp-server/dist/backend.bundle.cjs packages/mcp-server/dist/THIRD_PARTY_LICENSES.txt LICENSE standalone-mcp-server/
 
         # Create package.json
         cat > standalone-mcp-server/package.json << EOF

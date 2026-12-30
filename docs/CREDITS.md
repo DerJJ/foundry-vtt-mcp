@@ -10,7 +10,7 @@ The licence is kept as it is, with this fork's changes added under the same MIT 
 
 ## Contributors to the original project
 
-Their work is part of every release of this fork. Names as they appear in the git history, most commits first: Adam Dooley (also committing as Adam and adambdooley), frankyh75, Sachin Pande, LordSkull, Neil Young, Frank Hermann, Luca, Naensma, Apostol Apostolov, tacostorm (the original `create-chat-message`), Matt McFarland, LManfre, Jonathan Singh, jcapinc, Surge, Jesse Herrick, Grumpy-Grey-Dad, Dmitry Rogatin. The full list with links is on the [contributors page of the original repository](https://github.com/adambdooley/foundry-vtt-mcp/graphs/contributors).
+Their work is part of every release of this fork. Names as they appear in the git history, most commits first: Adam Dooley (also committing as Adam and adambdooley), frankyh75, Sachin Pande, LordSkull, Neil Young, Frank Hermann, Luca, Naensma, Apostol Apostolov, tacostorm (the original `create-chat-message`), Matt McFarland, LManfre, Jonathan Singh, jcapinc, Surge, Jesse Herrick, Grumpy-Grey-Dad, Dmitry Rogatin, Lance Sanchez, Christopher Fowers; and as co-authors in commit messages ctbritt and Andrew12000. The full list with links is on the [contributors page of the original repository](https://github.com/adambdooley/foundry-vtt-mcp/graphs/contributors).
 
 ## Community forks whose code was ported
 
@@ -33,7 +33,7 @@ These forks were read for ideas. No code of theirs is in this repository unless 
 
 ## Third-party components
 
-See [installer/nsis/THIRD_PARTY_NOTICES.txt](../installer/nsis/THIRD_PARTY_NOTICES.txt) for the map generation model and its licence.
+See [installer/nsis/THIRD_PARTY_NOTICES.txt](../installer/nsis/THIRD_PARTY_NOTICES.txt) for the map generation model and its licence. The bundled server in the release downloads contains npm packages; their licence texts are in `THIRD_PARTY_LICENSES.txt` next to it, written by `scripts/collect-licenses.mjs` at build time.
 
 ## If something is missing
 
