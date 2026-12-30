@@ -249,7 +249,9 @@ jobs:
         retention-days: 30
 
   build-mac-pkg:
-    runs-on: macos-latest
+    # Intel, because macos-latest (arm64) often finds no free machine. The package holds scripts only,
+    # so the architecture of the builder does not matter.
+    runs-on: macos-15-intel
 
     steps:
     - name: Checkout code
