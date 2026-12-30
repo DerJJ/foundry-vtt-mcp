@@ -62,7 +62,7 @@ export class CharacterTools {
       {
         name: 'get-character',
         description:
-          'Retrieve character information optimized for minimal token usage. Returns: full stats (abilities, skills, saves, AC, HP), action names, active effects/conditions (name only), and ALL items with minimal metadata (name, type, equipped status) without descriptions. PF2e-specific: includes traits arrays for items/actions, action costs, rarity, and level. D&D 5e-specific: includes attunement status. Perfect for filtering (e.g., "deviant" trait feats, "fire" trait spells in PF2e), checking equipment, or identifying what to investigate further. Use get-character-entity to fetch full details for specific items, actions, spells, or effects. For an unlinked token (e.g. a summon or a copy of a shared NPC) pass its token ID or token UUID to get that token\'s own effective stats and effects rather than the base actor\'s.',
+          'Retrieve character information optimized for minimal token usage. Returns: full stats (abilities, skills, saves, AC, HP), action names, active effects/conditions (name only), and ALL items with minimal metadata (name, type, equipped status) without descriptions. PF2e-specific: includes traits arrays for items/actions, action costs, rarity, and level. D&D 5e-specific: includes attunement status. Perfect for filtering (e.g., "deviant" trait feats, "fire" trait spells in PF2e), checking equipment, or identifying what to investigate further. Use actors.get-entity to fetch full details for specific items, actions, spells, or effects. For an unlinked token (e.g. a summon or a copy of a shared NPC) pass its token ID or token UUID to get that token\'s own effective stats and effects rather than the base actor\'s.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -76,42 +76,9 @@ export class CharacterTools {
         },
       },
       {
-        name: 'get-character-entity',
-        description:
-          'Retrieve full details for a specific entity from a character. Works for items (feats, equipment, spells), actions (strikes, special abilities), or effects/conditions. Returns complete description and all system data. Use this after get-character when you need detailed information about a specific entity.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            characterIdentifier: {
-              type: 'string',
-              description: 'Character name or ID',
-            },
-            entityIdentifier: {
-              type: 'string',
-              description:
-                'Entity name or ID (can be item ID, action name, spell name, or effect name)',
-            },
-          },
-          required: ['characterIdentifier', 'entityIdentifier'],
-        },
-      },
-      {
-        name: 'list-characters',
-        description: 'List all available characters with basic information',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            type: {
-              type: 'string',
-              description: 'Optional filter by character type (e.g., "character", "npc")',
-            },
-          },
-        },
-      },
-      {
         name: 'use-item',
         description:
-          'Use an item on a character (cast spell, use ability, activate feature, consume item). Opens the item dialog in Foundry VTT for the GM to configure options and confirm. Optionally specify targets by name. Returns immediately with status "initiated" - tell the user to check Foundry for any dialogs. Works across systems: D&D 5e, PF2e, DSA5. Use get-character or search-character-items first to see available items/spells.',
+          'Use an item on a character (cast spell, use ability, activate feature, consume item). Optionally specify targets by name. Waits up to waitMs for the chat messages the action creates and returns them as chatMessages (same structure as chat.get-messages: kind, item, targets, DC, outcome, dice). If none appear, a dialog is probably open in Foundry for the GM to confirm (D&D 5e opens the item dialog); read the outcome afterwards with chat.get-messages. PF2e spells are cast through their spellcasting entry, which spends the slot, focus point or charge (consume=false to skip). Works across systems: D&D 5e, PF2e, DSA5. Use actors.get or actors.search-items first to see available items/spells.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -135,168 +102,16 @@ export class CharacterTools {
             },
             spellLevel: {
               type: 'number',
-              description: 'For spells: cast at a higher level than base (D&D 5e upcasting)',
+              description:
+                'For spells: cast at a higher level than base (D&D 5e slot level, PF2e rank)',
+            },
+            waitMs: {
+              type: 'number',
+              description:
+                'How long to wait for the resulting chat messages, in milliseconds (default 3000, max 20000). Raise it when the GM has to confirm a dialog.',
             },
           },
           required: ['actorIdentifier', 'itemIdentifier'],
-        },
-      },
-      {
-        name: 'manage-world-items',
-        description:
-          'Manage Item documents in Foundry VTT. Specify the operation with "action":\n' +
-          '- "create": Create world-level Items in the sidebar (not actor-attached). Good for reusable libraries. GM-only.\n' +
-          '- "list": List world-level Items with optional type/folder/name filters. Returns names and ids only.\n' +
-          '- "get": Read one world-level Item in full (description, system data, rules) by itemIdentifier (id or exact name). GM-only.\n' +
-          '- "update": Update existing world-level Items by ID. GM-only.\n' +
-          '- "add-to-actor": Create and attach Items directly to an existing actor. GM-only.\n' +
-          '- "remove-from-actor": Delete Items already on an actor, identified by itemIds and/or itemNames (optionally constrained by type). GM-only.\n' +
-          '- "describe": Returns system-specific enum/schema reference for all item field values. ' +
-          'Call this BEFORE creating or updating mgt2e items to get valid enum keys for fields like ' +
-          'weapon.traits, weapon.scale, armour.form, hardware.system, software.class, associate.relationship, etc. ' +
-          'No parameters required beyond action:"describe".',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            action: {
-              type: 'string',
-              enum: [
-                'create',
-                'list',
-                'get',
-                'update',
-                'add-to-actor',
-                'remove-from-actor',
-                'describe',
-              ],
-              description:
-                'Operation to perform: "create" world items, "list" world items, "get" one world item in full, "update" world items by id, "add-to-actor" to attach items to an actor, "remove-from-actor" to delete items from an actor, or "describe" to get system-specific enum reference (mgt2e: weapon traits, scales, armour forms, hardware systems, etc.).',
-            },
-            items: {
-              type: 'array',
-              minItems: 1,
-              description:
-                'Required for "create" and "add-to-actor". One or more items to create. Each item requires a name and a type valid for the active game system (e.g. "action", "talent", "weapon"). For Cosmere RPG add-to-actor, pass system-specific data via the "system" field.',
-              items: {
-                type: 'object',
-                properties: {
-                  name: { type: 'string', description: 'Display name of the item' },
-                  type: {
-                    type: 'string',
-                    description:
-                      'Item type valid for the active system (e.g. "action", "talent", "weapon")',
-                  },
-                  img: {
-                    type: 'string',
-                    description: 'Optional icon path (e.g. "icons/svg/explosion.svg")',
-                  },
-                  system: {
-                    type: 'object',
-                    description:
-                      "System-specific data (free-form). Passed through to Foundry's DataModel layer.",
-                    additionalProperties: true,
-                  },
-                },
-                required: ['name', 'type'],
-              },
-            },
-            updates: {
-              type: 'array',
-              minItems: 1,
-              description:
-                'Required for "update". One or more item patches. Each entry must include "id" plus at least one field to change (name, img, system, folder).',
-              items: {
-                type: 'object',
-                properties: {
-                  id: { type: 'string', description: 'ID of the world Item to update' },
-                  name: { type: 'string', description: 'New display name' },
-                  img: { type: 'string', description: 'New icon path' },
-                  system: {
-                    type: 'object',
-                    description:
-                      'System-specific fields to update (merged into existing system data)',
-                    additionalProperties: true,
-                  },
-                  folder: {
-                    type: 'string',
-                    description: 'Move item into this folder (name or ID). Created if absent.',
-                  },
-                },
-                required: ['id'],
-              },
-            },
-            folder: {
-              type: 'string',
-              description:
-                'For "create": folder name/ID to place items in (created if absent). For "list": filter to items inside this folder.',
-            },
-            type: {
-              type: 'string',
-              description:
-                'For "list": filter by item type (e.g. "action", "talent"). For "remove-from-actor": constrain itemNames to this type. Omit to return/match all types.',
-            },
-            nameFilter: {
-              type: 'string',
-              description: 'For "list": case-insensitive substring match on item name.',
-            },
-            itemIdentifier: {
-              type: 'string',
-              description:
-                'For "get": id or exact name of the world Item to read. Use an id if several items share a name.',
-            },
-            actorIdentifier: {
-              type: 'string',
-              description:
-                'For "add-to-actor" and "remove-from-actor": actor name or ID to receive or lose the items.',
-            },
-            itemIds: {
-              type: 'array',
-              description:
-                'For "remove-from-actor": ids of items already on the actor to delete (most reliable; get them from get-character).',
-              items: { type: 'string' },
-            },
-            itemNames: {
-              type: 'array',
-              description:
-                'For "remove-from-actor": names of items on the actor to delete (case-insensitive). Combine with "type" to disambiguate.',
-              items: { type: 'string' },
-            },
-          },
-          required: ['action'],
-        },
-      },
-      {
-        name: 'search-character-items',
-        description:
-          "Search within a character's items, spells, actions, and effects. More token-efficient than get-character when you need specific items. Supports text search (name/description) and type filtering. Returns matching items with full details including targeting info for spells. Use this to find specific spells, equipment, feats, or abilities without loading the entire character.",
-        inputSchema: {
-          type: 'object',
-          properties: {
-            characterIdentifier: {
-              type: 'string',
-              description: 'Character name or ID to search within',
-            },
-            query: {
-              type: 'string',
-              description:
-                'Text to search for in item names and descriptions (case-insensitive). Leave empty to return all items of specified type.',
-            },
-            type: {
-              type: 'string',
-              description:
-                'Filter by item type: "spell", "weapon", "armor", "equipment", "consumable", "feat", "feature", "action", "effect", or system-specific types. Leave empty to search all types.',
-            },
-            category: {
-              type: 'string',
-              description:
-                'Additional category filter. For spells: "cantrip", "prepared", "innate", "focus". For items: "equipped", "carried", "invested".',
-            },
-            limit: {
-              type: 'number',
-              description: 'Maximum number of results to return (default: 20)',
-            },
-          },
-          required: ['characterIdentifier'],
         },
       },
     ];
@@ -331,121 +146,6 @@ export class CharacterTools {
     }
   }
 
-  async handleGetCharacterEntity(args: any): Promise<any> {
-    const schema = z.object({
-      characterIdentifier: z.string().min(1, 'Character identifier cannot be empty'),
-      entityIdentifier: z.string().min(1, 'Entity identifier cannot be empty'),
-    });
-
-    const { characterIdentifier, entityIdentifier } = schema.parse(args);
-
-    this.logger.info('Getting character entity', { characterIdentifier, entityIdentifier });
-
-    try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.getCharacterEntity', {
-        characterIdentifier,
-        entityIdentifier,
-      });
-      const { entityType, entity } = result;
-
-      if (!entity) {
-        throw new Error(
-          `Entity "${entityIdentifier}" not found on character "${characterIdentifier}". Tried items, actions, and effects.`
-        );
-      }
-
-      this.logger.debug('Successfully retrieved entity', {
-        entityType,
-        entityName: entity.name,
-      });
-
-      // Return full entity details based on type
-      if (entityType === 'item') {
-        return {
-          entityType: 'item',
-          id: entity.id,
-          name: entity.name,
-          type: entity.type,
-          description: entity.system?.description?.value || entity.system?.description || '',
-          traits: entity.system?.traits?.value || [],
-          rarity: entity.system?.traits?.rarity || 'common',
-          level: entity.system?.level?.value ?? entity.system?.level,
-          actionType: entity.system?.actionType?.value,
-          actions: entity.system?.actions?.value,
-          quantity: entity.system?.quantity || 1,
-          equipped: entity.system?.equipped,
-          attunement: entity.system?.attunement,
-          hasImage: !!entity.img,
-          // Include full system data for advanced use cases
-          system: entity.system,
-          effects: entity.effects ?? [],
-        };
-      } else if (entityType === 'action') {
-        return {
-          entityType: 'action',
-          name: entity.name,
-          type: entity.type,
-          itemId: entity.itemId,
-          traits: entity.traits || [],
-          variants: entity.variants || [],
-          ready: entity.ready,
-          description: entity.description || 'Action from character strikes/abilities',
-        };
-      } else if (entityType === 'effect') {
-        return {
-          entityType: 'effect',
-          id: entity.id,
-          name: entity.name,
-          description: entity.description || entity.name,
-          traits: entity.traits || [],
-          duration: entity.duration,
-          // Include full effect data
-          ...entity,
-        };
-      }
-
-      return entity;
-    } catch (error) {
-      this.logger.error('Failed to get character entity', error);
-      throw new Error(
-        `Failed to retrieve entity "${entityIdentifier}" from character "${characterIdentifier}": ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
-  }
-
-  async handleListCharacters(args: any): Promise<any> {
-    const schema = z.object({
-      type: z.string().optional(),
-    });
-
-    const { type } = schema.parse(args);
-
-    this.logger.info('Listing characters', { type });
-
-    try {
-      const actors = await this.foundryClient.query('foundry-mcp-bridge.listActors', { type });
-
-      this.logger.debug('Successfully retrieved character list', { count: actors.length });
-
-      // Format the response for Claude
-      return {
-        characters: actors.map((actor: any) => ({
-          id: actor.id,
-          name: actor.name,
-          type: actor.type,
-          hasImage: !!actor.img,
-        })),
-        total: actors.length,
-        filtered: type ? `Filtered by type: ${type}` : 'All characters',
-      };
-    } catch (error) {
-      this.logger.error('Failed to list characters', error);
-      throw new Error(
-        `Failed to list characters: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
-  }
-
   async handleUseItem(args: any): Promise<any> {
     const schema = z.object({
       actorIdentifier: z.string().min(1, 'Actor identifier cannot be empty'),
@@ -454,9 +154,10 @@ export class CharacterTools {
       consume: z.boolean().optional(),
       spellLevel: z.number().optional(),
       skipDialog: z.boolean().optional(),
+      waitMs: z.number().min(0).max(20000).optional(),
     });
 
-    const { actorIdentifier, itemIdentifier, targets, consume, spellLevel, skipDialog } =
+    const { actorIdentifier, itemIdentifier, targets, consume, spellLevel, skipDialog, waitMs } =
       schema.parse(args);
 
     this.logger.info('Using item', {
@@ -469,16 +170,22 @@ export class CharacterTools {
     });
 
     try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.useItem', {
-        actorIdentifier,
-        itemIdentifier,
-        targets,
-        options: {
-          consume: consume ?? true,
-          spellLevel,
-          skipDialog: skipDialog ?? true, // Default to skipping dialogs for MCP automation
+      const result = await this.foundryClient.query(
+        'foundry-mcp-bridge.useItem',
+        {
+          actorIdentifier,
+          itemIdentifier,
+          targets,
+          options: {
+            consume: consume ?? true,
+            spellLevel,
+            skipDialog: skipDialog ?? true, // Default to skipping dialogs for MCP automation
+            waitMs,
+          },
         },
-      });
+        // The module waits up to waitMs (default 3000) for chat messages before answering
+        { timeoutMs: 10000 + (waitMs ?? 3000) }
+      );
 
       this.logger.debug('Successfully used item', {
         actorName: result.actorName,
@@ -670,39 +377,6 @@ export class CharacterTools {
     }
   }
 
-  async handleManageWorldItems(args: any): Promise<any> {
-    const { action } = z
-      .object({
-        action: z.enum([
-          'create',
-          'list',
-          'get',
-          'update',
-          'add-to-actor',
-          'remove-from-actor',
-          'describe',
-        ]),
-      })
-      .parse(args);
-
-    switch (action) {
-      case 'create':
-        return this.handleCreateWorldItems(args);
-      case 'list':
-        return this.handleListWorldItems(args);
-      case 'get':
-        return this.handleGetWorldItem(args);
-      case 'update':
-        return this.handleUpdateWorldItems(args);
-      case 'add-to-actor':
-        return this.handleAddActorItems(args);
-      case 'remove-from-actor':
-        return this.handleRemoveActorItems(args);
-      case 'describe':
-        return this.handleDescribeSystemSchema();
-    }
-  }
-
   async handleRemoveActorItems(args: any): Promise<any> {
     const schema = z
       .object({
@@ -756,48 +430,6 @@ export class CharacterTools {
     }
   }
 
-  async handleSearchCharacterItems(args: any): Promise<any> {
-    const schema = z.object({
-      characterIdentifier: z.string().min(1, 'Character identifier cannot be empty'),
-      query: z.string().optional(),
-      type: z.string().optional(),
-      category: z.string().optional(),
-      limit: z.number().optional(),
-    });
-
-    const { characterIdentifier, query, type, category, limit } = schema.parse(args);
-
-    this.logger.info('Searching character items', {
-      characterIdentifier,
-      query,
-      type,
-      category,
-      limit,
-    });
-
-    try {
-      const result = await this.foundryClient.query('foundry-mcp-bridge.searchCharacterItems', {
-        characterIdentifier,
-        query,
-        type,
-        category,
-        limit: limit ?? 20,
-      });
-
-      this.logger.debug('Successfully searched character items', {
-        characterName: result.characterName,
-        matchCount: result.matches?.length || 0,
-      });
-
-      return result;
-    } catch (error) {
-      this.logger.error('Failed to search character items', error);
-      throw new Error(
-        `Failed to search items for "${characterIdentifier}": ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
-  }
-
   private async formatCharacterResponse(characterData: any): Promise<any> {
     const response: any = {
       id: characterData.id,
@@ -809,9 +441,11 @@ export class CharacterTools {
       type: characterData.type,
       basicInfo: await this.extractBasicInfo(characterData),
       stats: await this.extractStats(characterData),
-      items: this.formatItems(characterData.items || []),
+      items: this.formatItems(characterData.items || [], await this.getAdapterSafe()),
       effects: this.formatEffects(characterData.effects || []),
       hasImage: !!characterData.img,
+      ...(characterData.img ? { img: characterData.img } : {}),
+      ...(characterData.prototypeToken ? { prototypeToken: characterData.prototypeToken } : {}),
     };
 
     // Add actions with minimal data (name, traits, action cost only - no variants)
@@ -847,10 +481,10 @@ export class CharacterTools {
       }
 
       // Include DC and attack bonus
-      if (entry.dc) {
+      if (entry.dc !== undefined && entry.dc !== null) {
         formatted.dc = entry.dc;
       }
-      if (entry.attack) {
+      if (entry.attack !== undefined && entry.attack !== null) {
         formatted.attack = entry.attack;
       }
 
@@ -1069,7 +703,15 @@ export class CharacterTools {
     return stats;
   }
 
-  private formatItems(items: any[]): any[] {
+  private async getAdapterSafe(): Promise<SystemAdapter | null> {
+    try {
+      return await this.getAdapter();
+    } catch {
+      return null;
+    }
+  }
+
+  private formatItems(items: any[], adapter?: SystemAdapter | null): any[] {
     // Return ALL items with minimal data
     return items.map(item => {
       // Return minimal data - just enough to identify and filter items
@@ -1116,6 +758,27 @@ export class CharacterTools {
       // Include attuned status for D&D 5e magic items
       if (item.system?.attunement !== undefined) {
         formattedItem.attunement = item.system.attunement;
+      }
+
+      // System-specific inline fields (e.g. SR3 skill ratings, weapon stats). The item's
+      // own id, name and type always win: a spell's system.type ("Mana") must not replace
+      // type "spell". An adapter error drops that item's extra fields instead of failing
+      // the whole character.
+      if (adapter?.formatItemDetails) {
+        try {
+          const details = adapter.formatItemDetails(item);
+          if (details && typeof details === 'object' && !Array.isArray(details)) {
+            for (const [key, value] of Object.entries(details)) {
+              if (key === 'id' || key === 'name' || key === 'type') continue;
+              formattedItem[key] = value;
+            }
+          }
+        } catch (error) {
+          this.logger.warn('System adapter formatItemDetails failed; using generic item fields', {
+            item: item?.name,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
 
       return formattedItem;

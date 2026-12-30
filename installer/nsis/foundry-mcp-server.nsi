@@ -281,7 +281,7 @@ FunctionEnd
 ;--------------------------------
 ; Helper Functions
 Function OpenGitHub
-  ExecShell "open" "https://github.com/adambdooley/foundry-vtt-mcp"
+  ExecShell "open" "https://github.com/DerJJ/foundry-vtt-mcp"
 FunctionEnd
 
 Function DownloadComfyUIModels
@@ -845,6 +845,7 @@ Section "Foundry MCP Server" SecMain
   ; Install documentation
   File "README.txt"
   File "LICENSE.txt"
+  File "THIRD_PARTY_NOTICES.txt"
   
   ; Install icon for uninstaller
   File "icon.ico"

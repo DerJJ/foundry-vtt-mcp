@@ -12,12 +12,16 @@ const ConfigSchema = z.object({
   foundry: z.object({
     host: z.string().default('localhost'),
     port: z.number().min(1024).max(65535).default(31415),
+    // Interface both listeners bind to. Unset keeps the original behaviour: the bridge port
+    // listens on every interface over IPv4 and IPv6, and WebRTC signaling on 0.0.0.0.
+    bindAddress: z.string().optional(),
     namespace: z.string().default('/foundry-mcp'),
     reconnectAttempts: z.number().min(1).max(20).default(5),
     reconnectDelay: z.number().min(100).max(30000).default(1000),
     connectionTimeout: z.number().min(1000).max(60000).default(10000),
     connectionType: z.enum(['websocket', 'webrtc', 'auto']).default('auto'),
     protocol: z.enum(['ws', 'wss']).default('ws'), // Legacy, used only for WebSocket mode
+    webrtcSignalingPort: z.number().min(1024).max(65535).default(31416),
     remoteMode: z.boolean().default(false),
     dataPath: z.string().optional(), // Custom path for generated maps (remote mode)
     rejectUnauthorized: z.boolean().default(true), // TLS certificate validation
@@ -62,6 +66,7 @@ const rawConfig = {
   foundry: {
     host: process.env.FOUNDRY_HOST || 'localhost',
     port: parseInt(process.env.FOUNDRY_PORT || '31415', 10),
+    bindAddress: process.env.FOUNDRY_BIND_ADDRESS || undefined,
     namespace: process.env.FOUNDRY_NAMESPACE || '/foundry-mcp',
     reconnectAttempts: parseInt(process.env.FOUNDRY_RECONNECT_ATTEMPTS || '5', 10),
     reconnectDelay: parseInt(process.env.FOUNDRY_RECONNECT_DELAY || '1000', 10),
@@ -71,6 +76,7 @@ const rawConfig = {
       | 'webrtc'
       | 'auto',
     protocol: (process.env.FOUNDRY_PROTOCOL || 'ws') as 'ws' | 'wss',
+    webrtcSignalingPort: parseInt(process.env.FOUNDRY_WEBRTC_SIGNALING_PORT || '31416', 10),
     remoteMode: process.env.FOUNDRY_REMOTE_MODE === 'true',
     dataPath: process.env.FOUNDRY_DATA_PATH,
     rejectUnauthorized: process.env.FOUNDRY_REJECT_UNAUTHORIZED !== 'false',

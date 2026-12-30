@@ -22,6 +22,7 @@ export class FoundryConnector {
   private logger: Logger;
   private config: Config['foundry'];
   private isStarted = false;
+  private readonly connectionListeners = new Set<() => void>();
   private foundrySocket: WebSocket | null = null;
   private webrtcPeer: WebRTCPeer | null = null;
   private activeConnectionType: 'websocket' | 'webrtc' | null = null;
@@ -41,6 +42,7 @@ export class FoundryConnector {
 
     this.logger.info('Starting Foundry connector WebSocket server', {
       port: this.config.port,
+      bindAddress: this.config.bindAddress ?? 'all interfaces',
       protocol: this.config.protocol || 'ws',
       remoteMode: this.config.remoteMode || false,
     });
@@ -51,8 +53,8 @@ export class FoundryConnector {
       res.end();
     });
 
-    // Create SEPARATE HTTP server for WebRTC signaling (port 31416)
-    const WEBRTC_PORT = 31416;
+    // Create SEPARATE HTTP server for WebRTC signaling (default port 31416)
+    const WEBRTC_PORT = this.config.webrtcSignalingPort;
     this.webrtcSignalingServer = createServer(async (req, res) => {
       // Set CORS headers for all requests
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -83,9 +85,12 @@ export class FoundryConnector {
 
     // Start WebRTC signaling server
     await new Promise<void>((resolve, reject) => {
-      this.webrtcSignalingServer.listen(WEBRTC_PORT, '0.0.0.0', () => {
-        this.logger.info(`WebRTC signaling server listening on port ${WEBRTC_PORT}`);
-        console.error(`[WebRTC] Server started on 0.0.0.0:${WEBRTC_PORT}`);
+      const signalingAddress = this.config.bindAddress ?? '0.0.0.0';
+      this.webrtcSignalingServer.listen(WEBRTC_PORT, signalingAddress, () => {
+        this.logger.info(`WebRTC signaling server listening on port ${WEBRTC_PORT}`, {
+          bindAddress: signalingAddress,
+        });
+        console.error(`[WebRTC] Server started on ${signalingAddress}:${WEBRTC_PORT}`);
         resolve();
       });
       this.webrtcSignalingServer.on('error', (error: Error) => {
@@ -123,6 +128,7 @@ export class FoundryConnector {
         this.foundrySocket = ws;
         this.activeConnectionType = 'websocket';
         this.logger.info('Foundry module registered via WebSocket');
+        this.notifyConnectionChange();
       }
 
       ws.on('close', () => {
@@ -130,6 +136,7 @@ export class FoundryConnector {
         if (this.activeConnectionType === 'websocket' && this.foundrySocket === ws) {
           this.foundrySocket = null;
           this.activeConnectionType = null;
+          this.notifyConnectionChange();
           // Reject all pending queries
           this.pendingQueries.forEach(({ reject, timeout }) => {
             clearTimeout(timeout);
@@ -162,9 +169,12 @@ export class FoundryConnector {
 
     // Start the HTTP server
     await new Promise<void>((resolve, reject) => {
-      this.httpServer.listen(this.config.port, () => {
+      this.httpServer.listen(this.config.port, this.config.bindAddress, () => {
         this.isStarted = true;
-        this.logger.info('Foundry connector listening', { port: this.config.port });
+        this.logger.info('Foundry connector listening', {
+          port: this.config.port,
+          bindAddress: this.config.bindAddress ?? 'all interfaces (IPv4 and IPv6)',
+        });
         resolve();
       });
 
@@ -206,6 +216,13 @@ export class FoundryConnector {
         });
       });
       this.httpServer = null;
+    }
+
+    if (this.webrtcSignalingServer) {
+      await new Promise<void>(resolve => {
+        this.webrtcSignalingServer.close(() => resolve());
+      });
+      this.webrtcSignalingServer = null;
     }
 
     this.isStarted = false;
@@ -285,6 +302,7 @@ export class FoundryConnector {
 
       this.activeConnectionType = 'webrtc';
       this.logger.info('WebRTC connection established');
+      this.notifyConnectionChange();
 
       // Close signaling WebSocket after handshake
       setTimeout(() => {
@@ -341,6 +359,7 @@ export class FoundryConnector {
 
       this.activeConnectionType = 'webrtc';
       this.logger.info('WebRTC connection established via HTTP signaling');
+      this.notifyConnectionChange();
 
       // Send answer back via HTTP response
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -356,7 +375,11 @@ export class FoundryConnector {
     }
   }
 
-  async query(method: string, data?: any): Promise<any> {
+  async query(
+    method: string,
+    data?: any,
+    options?: { timeoutMs?: number | undefined }
+  ): Promise<any> {
     // Check connection based on active connection type
     const isConnected =
       this.activeConnectionType === 'webrtc'
@@ -379,7 +402,7 @@ export class FoundryConnector {
       const timeout = setTimeout(() => {
         this.pendingQueries.delete(queryId);
         reject(new Error(`Query timeout: ${method}`));
-      }, 10000); // 10 second timeout
+      }, options?.timeoutMs ?? 10000); // 10 second default; long-running actions pass their own
 
       this.pendingQueries.set(queryId, { resolve, reject, timeout });
 
@@ -405,6 +428,25 @@ export class FoundryConnector {
       this.foundrySocket.send(JSON.stringify(message));
     } else {
       throw new Error('Not connected to Foundry VTT module');
+    }
+  }
+
+  /**
+   * Calls the listener whenever the bridge connects or disconnects. A world switch reloads
+   * the page, so the bridge reconnects, which makes this the signal that the world may differ.
+   */
+  onConnectionChange(listener: () => void): () => void {
+    this.connectionListeners.add(listener);
+    return () => this.connectionListeners.delete(listener);
+  }
+
+  private notifyConnectionChange(): void {
+    for (const listener of this.connectionListeners) {
+      try {
+        listener();
+      } catch (error) {
+        this.logger.error('Connection listener failed', error);
+      }
     }
   }
 

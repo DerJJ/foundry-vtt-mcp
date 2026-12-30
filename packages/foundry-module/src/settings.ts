@@ -44,9 +44,9 @@ export class ModuleSettings {
           super.activateListeners(html);
           html.find('.rebuild-index-btn').click(() => {
             const bridge = (globalThis as any).foundryMCPBridge;
-            if (bridge?.dataAccess?.rebuildEnhancedCreatureIndex) {
+            if (bridge?.dataAccess?.compendium.rebuildEnhancedCreatureIndex) {
               ui.notifications?.info('Rebuilding enhanced creature index...');
-              bridge.dataAccess.rebuildEnhancedCreatureIndex();
+              bridge.dataAccess.compendium.rebuildEnhancedCreatureIndex();
             }
           });
         }
@@ -240,13 +240,36 @@ export class ModuleSettings {
     // SECTION 2: WRITE PERMISSIONS
     // ============================================================================
 
-    game.settings.register(this.moduleId, 'allowWriteOperations', {
-      name: 'Allow Write Operations',
-      hint: 'Let AI model create actors, NPCs, and modify world content. Reading is always allowed.',
+    game.settings.register(this.moduleId, 'accessLevel', {
+      name: 'Access level',
+      hint: 'What the AI model may do in this world. Read only: look but never change. Read & write: create and change content. Full access: also delete.',
+      scope: 'world',
+      config: true,
+      type: String,
+      choices: {
+        readonly: 'Read only',
+        readwrite: 'Read & write',
+        full: 'Full access (also delete)',
+      },
+      default: 'readwrite',
+    });
+
+    game.settings.register(this.moduleId, 'allowExecute', {
+      name: 'Allow script and macro execution',
+      hint: 'Let the AI model run scripts and macros. They run as code in the GM browser. Off unless you need it; Full access does not turn it on.',
       scope: 'world',
       config: true,
       type: Boolean,
-      default: true,
+      default: false,
+    });
+
+    game.settings.register(this.moduleId, 'imageGenerationEnabled', {
+      name: 'Enable image generation (ComfyUI)',
+      hint: 'Let the AI model generate images, such as maps, through a ComfyUI service. Needs ComfyUI installed and configured below.',
+      scope: 'world',
+      config: true,
+      type: Boolean,
+      default: false,
     });
 
     // ============================================================================
@@ -464,8 +487,10 @@ export class ModuleSettings {
       'serverHost',
       'serverPort',
       'connectionType',
-      // Permissions
-      'allowWriteOperations',
+      // What the AI may do
+      'accessLevel',
+      'allowExecute',
+      'imageGenerationEnabled',
       // Safety Controls
       'maxActorsPerRequest',
       // Enhanced Creature Index
@@ -497,8 +522,9 @@ export class ModuleSettings {
     }
 
     const port = this.getSetting('serverPort');
-    if (!port || typeof port !== 'number' || port < 1024 || port > 65535) {
-      errors.push('Server port must be between 1024 and 65535');
+    // Port 443 is allowed so the bridge can reach a server behind a TLS reverse proxy (wss).
+    if (!port || typeof port !== 'number' || port < 1 || port > 65535) {
+      errors.push('Server port must be between 1 and 65535');
     }
 
     const maxActors = this.getSetting('maxActorsPerRequest');
@@ -544,27 +570,6 @@ export class ModuleSettings {
   /**
    * Create settings migration for version updates
    */
-  /**
-   * Get write operation permissions
-   */
-  getWritePermissions(): {
-    allowWriteOperations: boolean;
-    maxActorsPerRequest: number;
-  } {
-    return {
-      allowWriteOperations: this.getSetting('allowWriteOperations'),
-      maxActorsPerRequest: this.getSetting('maxActorsPerRequest'),
-    };
-  }
-
-  /**
-   * Check if AI model is allowed to perform write operations
-   */
-  isWriteOperationAllowed(_operation?: string): boolean {
-    // Simplified - single permission covers all write operations
-    return this.getSetting('allowWriteOperations');
-  }
-
   migrateSettings(_fromVersion: string, _toVersion: string): void {
     // Add migration logic here for future versions
     // For now, no migrations needed as this is initial version
@@ -580,8 +585,10 @@ export class ModuleSettings {
       'serverHost',
       'serverPort',
       'connectionType',
-      // Permissions
-      'allowWriteOperations',
+      // What the AI may do
+      'accessLevel',
+      'allowExecute',
+      'imageGenerationEnabled',
       // Safety Controls
       'maxActorsPerRequest',
       // Enhanced Creature Index

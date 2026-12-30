@@ -117,7 +117,7 @@ After installation:
 📚 FEATURES
 ═══════════════════════════════════════════════════════════════
 
-• 49 MCP tools for comprehensive Foundry VTT integration
+• 50 MCP tools for comprehensive Foundry VTT integration
 • Actor creation with natural language processing
 • Quest management with HTML generation
 • Campaign system with multi-part adventures
@@ -130,10 +130,10 @@ After installation:
 📖 DOCUMENTATION
 ═══════════════════════════════════════════════════════════════
 
-Full documentation: https://github.com/adambdooley/foundry-vtt-mcp
+Full documentation: https://github.com/DerJJ/foundry-vtt-mcp
 
 Need help? Report issues at:
-https://github.com/adambdooley/foundry-vtt-mcp/issues
+https://github.com/DerJJ/foundry-vtt-mcp/issues
 
 ═══════════════════════════════════════════════════════════════
 © 2025 Foundry MCP Server

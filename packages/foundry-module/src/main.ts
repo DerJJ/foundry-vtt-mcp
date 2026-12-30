@@ -1,9 +1,14 @@
+import { withLegacyMethods } from './legacy-data-access.js';
 import { MODULE_ID } from './constants.js';
 import { SocketBridge } from './socket-bridge.js';
 import { QueryHandlers } from './queries.js';
 import { ModuleSettings } from './settings.js';
 import { CampaignHooks } from './campaign-hooks.js';
 import { ComfyUIManager } from './comfyui-manager.js';
+import { installDiagnostics } from './services/diagnostics.js';
+
+// As early as possible: errors and hook registrations of other modules are recorded from here on.
+installDiagnostics();
 // Connection control now handled through settings menu
 
 /**
@@ -51,7 +56,9 @@ class FoundryMCPBridge {
       this.campaignHooks.register();
 
       // Expose data access globally for settings UI
-      (window as any).foundryMCPBridge.dataAccess = this.queryHandlers.dataAccess;
+      (window as any).foundryMCPBridge.dataAccess = withLegacyMethods(
+        this.queryHandlers.dataAccess
+      );
 
       this.isInitialized = true;
       console.log(`[${MODULE_ID}] Module initialized successfully`);
@@ -119,35 +126,9 @@ class FoundryMCPBridge {
       const enhancedIndexEnabled = this.settings.getSetting('enableEnhancedCreatureIndex');
       if (!enhancedIndexEnabled) return;
 
-      // Check if index file exists
-      const indexFilename = 'enhanced-creature-index.json';
-      try {
-        const browseResult = await (
-          foundry as any
-        ).applications.apps.FilePicker.implementation.browse('data', `worlds/${game.world.id}`);
-        const indexExists = browseResult.files.some((f: any) => f.endsWith(indexFilename));
-
-        if (!indexExists) {
-          console.log(
-            `[${MODULE_ID}] Enhanced creature index not found, building automatically for better UX...`
-          );
-          if (this.settings.getSetting('informationNotifications')) {
-            ui.notifications?.info('Building enhanced creature index for faster searches...');
-          }
-
-          // Trigger index build through data access
-          if (this.queryHandlers?.dataAccess?.rebuildEnhancedCreatureIndex) {
-            await this.queryHandlers.dataAccess.rebuildEnhancedCreatureIndex();
-          }
-        } else {
-          console.log(`[${MODULE_ID}] Enhanced creature index exists, ready for instant searches`);
-        }
-      } catch (error) {
-        // World directory might not exist yet, that's okay
-        console.log(
-          `[${MODULE_ID}] Could not check for enhanced index file (world directory may not exist yet)`
-        );
-      }
+      // Builds in the background if the index is missing or out of date; unchanged packs are
+      // reused, and a search made meanwhile reports the progress instead of waiting.
+      await this.queryHandlers?.dataAccess?.compendium.ensureCreatureIndex();
     } catch (error) {
       console.warn(`[${MODULE_ID}] Failed to auto-build enhanced index:`, error);
     }
@@ -232,7 +213,7 @@ class FoundryMCPBridge {
 
           if (!lastShown || new Date(lastShown).getTime() < thirtySecondsAgo) {
             ui.notifications?.warn(
-              'MCP Server not found. Install it from https://github.com/adambdooley/foundry-vtt-mcp'
+              'MCP Server not found. Install it from https://github.com/DerJJ/foundry-vtt-mcp'
             );
 
             // Remember when we showed this notification
@@ -407,6 +388,11 @@ class FoundryMCPBridge {
    */
   async startComfyUIMonitoring(): Promise<void> {
     try {
+      // Image generation is off by default; nothing to monitor, nothing to log, until it is on
+      if (!this.settings.getSetting('imageGenerationEnabled')) {
+        return;
+      }
+
       // Check if ComfyUI monitoring is needed
       const autoStart = this.settings.getSetting('mapGenAutoStart') || false;
       if (!autoStart) {
@@ -532,7 +518,7 @@ Hooks.once('ready', async () => {
               // Get the data access instance to update the message
               const queryHandlers = foundryMCPBridge['queryHandlers'] as any;
               if (queryHandlers && queryHandlers.dataAccess) {
-                await queryHandlers.dataAccess.updateRollButtonMessage(
+                await queryHandlers.dataAccess.rolls.updateRollButtonMessage(
                   data.buttonId,
                   data.userId,
                   data.rollLabel
@@ -560,7 +546,7 @@ Hooks.once('ready', async () => {
               // Get the data access instance to save the roll state
               const queryHandlers = foundryMCPBridge['queryHandlers'] as any;
               if (queryHandlers && queryHandlers.dataAccess) {
-                await queryHandlers.dataAccess.saveRollState(
+                await queryHandlers.dataAccess.rolls.saveRollState(
                   data.buttonId,
                   data.rollState.rolledBy
                 );
@@ -641,7 +627,7 @@ Hooks.on('renderChatMessageHTML', (message: any, html: HTMLElement) => {
         // Just attach any necessary handlers for active buttons
         if ($html.find('.mcp-roll-button').length > 0) {
           // Only attach handlers to active (non-rolled) buttons
-          queryHandlers.dataAccess.attachRollButtonHandlers($html);
+          queryHandlers.dataAccess.rolls.attachRollButtonHandlers($html);
         }
       }
     } else if ($html.find('.mcp-roll-button').length > 0) {
@@ -649,7 +635,7 @@ Hooks.on('renderChatMessageHTML', (message: any, html: HTMLElement) => {
 
       const queryHandlers = foundryMCPBridge['queryHandlers'] as any;
       if (queryHandlers && queryHandlers.dataAccess) {
-        queryHandlers.dataAccess.attachRollButtonHandlers($html);
+        queryHandlers.dataAccess.rolls.attachRollButtonHandlers($html);
 
         // Check for legacy roll states
         setTimeout(() => {

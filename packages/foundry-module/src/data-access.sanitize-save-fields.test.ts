@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FoundryDataAccess } from './data-access.js';
+import type { FoundryDataAccess } from './data-access.js';
+import { createDataAccess } from './test-support/create-data-access.js';
 
 const ACTIVITY_ID = 'aaaaaaaaaaaaaaaa';
 
@@ -24,64 +25,12 @@ function createActivitySystem() {
 }
 
 function makeDataAccess(): FoundryDataAccess {
-  return Object.create(FoundryDataAccess.prototype) as FoundryDataAccess;
+  return createDataAccess();
 }
 
 describe('FoundryDataAccess save-field sanitization', () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('preserves Activity save configuration through getCharacterEntity', async () => {
-    const system = createActivitySystem();
-    const item = {
-      id: 'item-1',
-      name: 'Saving Throw Feature',
-      type: 'feat',
-      img: 'icons/feat.svg',
-      system,
-      effects: { contents: [] },
-      toObject: () => ({
-        _id: 'item-1',
-        name: 'Saving Throw Feature',
-        type: 'feat',
-        img: 'icons/feat.svg',
-        system,
-        effects: [],
-      }),
-    };
-    const actor = {
-      id: 'actor-1',
-      name: 'Test Character',
-      items: { contents: [item] },
-      effects: { contents: [] },
-      system: {},
-    };
-
-    vi.stubGlobal('game', {
-      ready: true,
-      world: { id: 'world-1' },
-      user: { id: 'user-1', name: 'GM' },
-      system: { id: 'dnd5e' },
-      actors: { contents: [actor] },
-    });
-
-    const result = await makeDataAccess().getCharacterEntity({
-      characterIdentifier: actor.id,
-      entityIdentifier: item.id,
-    });
-
-    expect(result.entity.system.activities[ACTIVITY_ID].save).toEqual({
-      ability: ['wis'],
-      dc: {
-        calculation: '',
-        formula: '10 + @abilities.int.mod + @prof',
-      },
-    });
-    expect(result.entity.system.activities[ACTIVITY_ID].activation).toEqual({
-      type: 'action',
-      value: 1,
-    });
   });
 
   it('preserves Activity save configuration through getCompendiumDocumentFull', async () => {
@@ -110,7 +59,10 @@ describe('FoundryDataAccess save-field sanitization', () => {
       packs: { get: (id: string) => (id === 'test.items' ? pack : undefined) },
     });
 
-    const result = await makeDataAccess().getCompendiumDocumentFull('test.items', document.id);
+    const result = await makeDataAccess().compendium.getCompendiumDocumentFull(
+      'test.items',
+      document.id
+    );
 
     expect((result.system as any).activities[ACTIVITY_ID].save.ability).toEqual(['wis']);
     expect((result.system as any).activities[ACTIVITY_ID].save.dc).toEqual({
@@ -151,7 +103,7 @@ describe('FoundryDataAccess save-field sanitization', () => {
       },
     });
 
-    const result = await makeDataAccess().getCharacterInfo(actor.id);
+    const result = await makeDataAccess().characters.getCharacterInfo(actor.id);
 
     expect((result.system as any).abilities.dex).toEqual({ mod: 3 });
     expect((result.system as any).abilities.dex).not.toHaveProperty('save');

@@ -1,22 +1,20 @@
+import { describeCompendiumDocument, isOtherDocument } from './compendium-documents.js';
 import { z } from 'zod';
 import { FoundryClient } from '../foundry-client.js';
 import { Logger } from '../logger.js';
 import { SystemRegistry } from '../systems/system-registry.js';
 import {
   detectGameSystem,
-  getSystemPaths,
   getCreatureLevel,
   getCreatureType,
   hasSpellcasting,
-  formatSystemError,
   type GameSystem,
 } from '../utils/system-detection.js';
-import {
-  GenericFiltersSchema,
-  describeFilters,
-  type GenericFilters,
-} from '../utils/compendium-filters.js';
+import { GenericFiltersSchema, describeFilters } from '../utils/compendium-filters.js';
 import { readDerived } from '../systems/cosmere-rpg/constants.js';
+
+/** The longest a creature search waits for the index to be built. */
+const INDEX_WAIT_LIMIT_MS = 15 * 60 * 1000;
 
 export interface CompendiumToolsOptions {
   foundryClient: FoundryClient;
@@ -56,7 +54,7 @@ export class CompendiumTools {
       {
         name: 'search-compendium',
         description:
-          'Search through compendium packs by name. IMPORTANT LIMITATIONS: (1) Text search only matches entity NAMES - descriptions and traits are NOT searchable. (2) Filters use name heuristics only (not actual system data) and only work on Actor packs - challengeRating and creatureType filters search for keywords like "ancient", "legendary", "humanoid", etc. in entity names. For accurate filtering by level/CR, traits, or rarity, use list-creatures-by-criteria instead. For best results, use broad name-based searches (e.g., "dragon", "knight") and inspect individual items with get-compendium-item.',
+          'Search through compendium packs by name. IMPORTANT LIMITATIONS: (1) Text search only matches entity NAMES - descriptions and traits are NOT searchable. (2) Filters use name heuristics only (not actual system data) and only work on Actor packs - challengeRating and creatureType filters search for keywords like "ancient", "legendary", "humanoid", etc. in entity names. For accurate filtering by level/CR, traits, or rarity, use compendium.find-creatures instead. For best results, use broad name-based searches (e.g., "dragon", "knight") and inspect individual items with compendium.get.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -72,7 +70,7 @@ export class CompendiumTools {
             filters: {
               type: 'object',
               description:
-                'LIMITED FUNCTIONALITY: Only works on Actor packs using name-based heuristics. challengeRating searches for keywords like "ancient" (CR 15+), "adult" (CR 10+), "captain" (CR 5+). creatureType searches for type keywords in names. Does NOT check actual system data. For accurate filtering, use list-creatures-by-criteria instead.',
+                'LIMITED FUNCTIONALITY: Only works on Actor packs using name-based heuristics. challengeRating searches for keywords like "ancient" (CR 15+), "adult" (CR 10+), "captain" (CR 5+). creatureType searches for type keywords in names. Does NOT check actual system data. For accurate filtering, use compendium.find-creatures instead.',
               properties: {
                 challengeRating: {
                   oneOf: [
@@ -335,21 +333,13 @@ export class CompendiumTools {
               maximum: 1000,
               default: 500,
             },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'list-compendium-packs',
-        description: 'List all available compendium packs',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            type: {
-              type: 'string',
-              description: 'Optional filter by pack type',
+            fallbackToNameSearch: {
+              type: 'boolean',
+              description:
+                'Only if the creature index cannot be used (still building): answer from a slower search by name only, with different results. Off by default.',
             },
           },
+          required: [],
         },
       },
     ];
@@ -469,6 +459,16 @@ export class CompendiumTools {
         imageUrl: item.img,
       };
 
+      if (isOtherDocument(item)) {
+        // Journals, roll tables, scenes, macros, playlists, cards and adventures
+        return {
+          ...baseResponse,
+          documentName: item.documentName,
+          ...describeCompendiumDocument(item, compact),
+          mode: compact ? 'compact' : 'full',
+        };
+      }
+
       if (compact) {
         // Compact response for UI performance
         const compactStats = this.extractCompactStats(item);
@@ -497,6 +497,34 @@ export class CompendiumTools {
       throw new Error(
         `Failed to retrieve item: ${error instanceof Error ? error.message : 'Unknown error'}`
       );
+    }
+  }
+
+  /**
+   * Asks the bridge for creatures and keeps waiting while it builds the creature index: the
+   * bridge answers "still building" after 20 seconds, with its progress, and the search is asked
+   * again until the index is done (or {@link INDEX_WAIT_LIMIT_MS} has passed).
+   */
+  private async queryCreaturesWhenIndexIsReady(params: unknown): Promise<any> {
+    const startedAt = Date.now();
+    for (;;) {
+      try {
+        return await this.foundryClient.query(
+          'foundry-mcp-bridge.listCreaturesByCriteria',
+          params,
+          {
+            timeoutMs: 30000,
+          }
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const building = /creature index is still building/.test(message);
+        if (!building || Date.now() - startedAt > INDEX_WAIT_LIMIT_MS) throw error;
+        this.logger.info('Waiting for the creature index to finish building', {
+          waitedSeconds: Math.round((Date.now() - startedAt) / 1000),
+          status: message.slice(message.indexOf('still building')),
+        });
+      }
     }
   }
 
@@ -722,6 +750,9 @@ export class CompendiumTools {
         ])
         .optional()
         .default(100),
+
+      // Answer from a slower name-only search when the creature index cannot be used.
+      fallbackToNameSearch: z.boolean().optional(),
     });
 
     let params;
@@ -749,10 +780,7 @@ export class CompendiumTools {
     });
 
     try {
-      const results = await this.foundryClient.query(
-        'foundry-mcp-bridge.listCreaturesByCriteria',
-        params
-      );
+      const results = await this.queryCreaturesWhenIndexIsReady(params);
 
       this.logger.debug('Creature criteria search completed', {
         gameSystem,
@@ -783,52 +811,12 @@ export class CompendiumTools {
           note: 'Packs searched in priority order to find most relevant creatures first',
         },
         optimizationNote:
-          'Use creature names to identify suitable options, then call get-compendium-item for final details only',
+          'Use creature names to identify suitable options, then call compendium.get for final details only',
       };
     } catch (error) {
       this.logger.error('Failed to list creatures by criteria', error);
       throw new Error(
         `Failed to list creatures: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
-  }
-
-  async handleListCompendiumPacks(args: any): Promise<any> {
-    const schema = z.object({
-      type: z.string().optional(),
-    });
-
-    const { type } = schema.parse(args);
-
-    this.logger.info('Listing compendium packs', { type });
-
-    try {
-      const packs = await this.foundryClient.query('foundry-mcp-bridge.getAvailablePacks');
-
-      // Filter by type if specified
-      const filteredPacks = type ? packs.filter((pack: any) => pack.type === type) : packs;
-
-      this.logger.debug('Successfully retrieved compendium packs', {
-        total: packs.length,
-        filtered: filteredPacks.length,
-        type,
-      });
-
-      return {
-        packs: filteredPacks.map((pack: any) => ({
-          id: pack.id,
-          label: pack.label,
-          type: pack.type,
-          system: pack.system,
-          private: pack.private,
-        })),
-        total: filteredPacks.length,
-        availableTypes: [...new Set(packs.map((pack: any) => pack.type))],
-      };
-    } catch (error) {
-      this.logger.error('Failed to list compendium packs', error);
-      throw new Error(
-        `Failed to list compendium packs: ${error instanceof Error ? error.message : 'Unknown error'}`
       );
     }
   }
@@ -1143,7 +1131,12 @@ export class CompendiumTools {
         }
       }
 
-      const size = system.traits?.size?.value || system.traits?.size || system.size || 'medium';
+      const size =
+        creature.size ||
+        system.traits?.size?.value ||
+        system.traits?.size ||
+        system.size ||
+        'medium';
       formatted.size = size;
 
       // PF2e specific: rarity

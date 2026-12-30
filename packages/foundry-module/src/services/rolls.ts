@@ -1,0 +1,965 @@
+import { visibilityOption } from './roll-visibility.js';
+import { MODULE_ID } from '../constants.js';
+import { validateFoundryState } from './support.js';
+import { escapeHTML } from '../escape-html.js';
+import { pf2eModifier, pf2eStatistic } from '../systems/pf2e/rolls.js';
+
+/**
+ * Posts a roll for everybody, or whispered to the given users. The visibility of a roll message
+ * replaces the recipients it is given, so they are put back before the message is created: a
+ * player whose request the GM rolls has to see the result too.
+ */
+export async function postRoll(roll: any, data: any, whisper: readonly string[]): Promise<void> {
+  const mode = visibilityOption(whisper.length ? 'gm' : 'public');
+  const message = await roll.toMessage(data, { ...mode, create: false });
+  const source = typeof message?.toObject === 'function' ? message.toObject() : message;
+  await ChatMessage.create(whisper.length ? { ...source, whisper: [...whisper] } : source);
+}
+
+/**
+ * The character a player rolls for: the one assigned to them, otherwise a character they own.
+ * Players often own other actors too, such as merchants and loot; those never roll.
+ */
+export function characterOf(user: any): any {
+  if (!user || user.isGM) return undefined;
+  if (user.character) return user.character;
+  const owned = (game.actors as any)?.filter?.(
+    (actor: any) => actor.type === 'character' && actor.testUserPermission(user, 'OWNER')
+  );
+  return owned?.[0];
+}
+
+export class RollService {
+  // Private storage for tracking roll button processing states
+  private rollButtonProcessingStates: Map<string, boolean> = new Map();
+
+  /**
+   * Request player rolls - creates interactive roll buttons in chat
+   */
+  async requestPlayerRolls(data: {
+    rollType: string;
+    rollTarget: string;
+    targetPlayer: string;
+    isPublic: boolean;
+    rollModifier: string;
+    flavor: string;
+    advantageMode?: 'normal' | 'advantage' | 'disadvantage';
+    dc?: number;
+  }): Promise<{ success: boolean; message: string; error?: string }> {
+    validateFoundryState();
+
+    try {
+      // Resolve target player from character name or player name with enhanced error handling
+      const playerInfo = this.resolveTargetPlayer(data.targetPlayer);
+      if (!playerInfo.found) {
+        // Provide structured error message for MCP that Claude Desktop can understand
+        const errorMessage =
+          playerInfo.errorMessage || `Could not find player or character: ${data.targetPlayer}`;
+
+        return {
+          success: false,
+          message: '',
+          error: errorMessage,
+        };
+      }
+
+      if (
+        (game.system as any)?.id === 'pf2e' &&
+        playerInfo.character &&
+        ['skill', 'save', 'ability'].includes(data.rollType) &&
+        pf2eModifier(playerInfo.character, data.rollType, data.rollTarget) === null
+      ) {
+        return {
+          success: false,
+          message: '',
+          error: `${playerInfo.character.name} has no ${data.rollType} "${data.rollTarget}" in PF2e. Skills are named like acrobatics or stealth (or perception), saves are fortitude, reflex or will.`,
+        };
+      }
+
+      // Build roll formula based on type and target
+      const rollFormula = this.buildRollFormula(
+        data.rollType,
+        data.rollTarget,
+        data.rollModifier,
+        playerInfo.character
+      );
+
+      // Generate roll button HTML
+      const buttonId = foundry.utils.randomID();
+      const buttonLabel = this.buildRollButtonLabel(data.rollType, data.rollTarget, data.isPublic);
+      // Everything below that came from the caller or from a name in the world is escaped:
+      // it ends up in chat HTML and in attribute values.
+      const safe = {
+        label: escapeHTML(buttonLabel),
+        formula: escapeHTML(rollFormula),
+        target: escapeHTML(playerInfo.targetName),
+        character: escapeHTML(playerInfo.character?.name ?? ''),
+        flavor: escapeHTML(data.flavor ?? ''),
+        rollTarget: escapeHTML(String(data.rollTarget)),
+        rollModifier: escapeHTML(String(data.rollModifier || '')),
+        rollType: escapeHTML(String(data.rollType)),
+      };
+
+      // Check if this type of roll was already performed (optional: could check for duplicate recent rolls)
+      // For now, we'll just create the button and let the rendering logic handle the state restoration
+
+      const rollButtonHtml = `
+        <div class="mcp-roll-request" style="margin: 12px 0; padding: 12px; border: 1px solid #ccc; border-radius: 8px; background: #f9f9f9;">
+          <p><strong>Roll Request:</strong> ${safe.label}</p>
+          <p><strong>Target:</strong> ${safe.target} ${playerInfo.character ? `(${safe.character})` : ''}</p>
+          ${data.flavor ? `<p><strong>Context:</strong> ${safe.flavor}</p>` : ''}
+          ${data.advantageMode === 'advantage' ? '<p><strong>Advantage</strong></p>' : data.advantageMode === 'disadvantage' ? '<p><strong>Disadvantage</strong></p>' : ''}
+
+          <div style="text-align: center; margin-top: 8px;">
+            <!-- Single Roll Button (clickable by both character owner and GM) -->
+            <button class="mcp-roll-button mcp-button-active"
+                    data-button-id="${buttonId}"
+                    data-roll-formula="${safe.formula}"
+                    data-roll-label="${safe.label}"
+                    data-is-public="${data.isPublic}"
+                    data-character-id="${playerInfo.character?.id || ''}"
+                    data-roll-type="${safe.rollType}"
+                    data-roll-target="${safe.rollTarget}"
+                    data-advantage-mode="${escapeHTML(String(data.advantageMode || 'normal'))}"
+                    data-dc="${typeof data.dc === 'number' ? data.dc : ''}"
+                    data-roll-modifier="${safe.rollModifier}"
+                    data-target-user-id="${playerInfo.user?.id || ''}">
+              🎲 ${safe.label}
+            </button>
+          </div>
+        </div>
+      `;
+
+      // Create chat message with roll button
+      // For PUBLIC rolls: both roll request and results visible to all players
+      // For PRIVATE rolls: both roll request and results visible to target player + GM only
+      const whisperTargets: string[] = [];
+
+      if (!data.isPublic) {
+        // Private roll request: whisper to target player + GM only
+
+        // Always whisper to the character owner if they exist
+        if (playerInfo.user?.id) {
+          whisperTargets.push(playerInfo.user.id);
+        }
+
+        // Also send to GM (GMs can see all whispered messages anyway, but this ensures they see it)
+        const gmUsers = game.users?.filter((u: User) => u.isGM && u.active);
+        if (gmUsers) {
+          for (const gm of gmUsers) {
+            if (gm.id && !whisperTargets.includes(gm.id)) {
+              whisperTargets.push(gm.id);
+            }
+          }
+        }
+      } else {
+        // Public roll request: visible to all players (empty whisperTargets array)
+      }
+
+      const messageData = {
+        content: rollButtonHtml,
+        speaker: ChatMessage.getSpeaker({ actor: game.user }),
+        style: (CONST as any).CHAT_MESSAGE_STYLES?.OTHER || 0, // Use style instead of deprecated type
+        whisper: whisperTargets,
+        flags: {
+          [MODULE_ID]: {
+            rollButtons: {
+              [buttonId]: {
+                rolled: false,
+                rollFormula,
+                rollLabel: buttonLabel,
+                isPublic: data.isPublic,
+                characterId: playerInfo.character?.id || '',
+                targetUserId: playerInfo.user?.id || '',
+              },
+            },
+          },
+        },
+      };
+
+      const chatMessage = await ChatMessage.create(messageData);
+
+      // Store message ID for later updates
+      this.saveRollButtonMessageId(buttonId, chatMessage.id);
+
+      // Note: Click handlers are attached globally via renderChatMessageHTML hook in main.ts
+      // This ensures all users get the handlers when they see the message
+
+      return {
+        success: true,
+        message: `Roll request sent to ${playerInfo.targetName}. ${data.isPublic ? 'Public roll' : 'Private roll'} button created in chat.`,
+      };
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Error creating roll request:`, error);
+      return {
+        success: false,
+        message: '',
+        error: error instanceof Error ? error.message : 'Unknown error creating roll request',
+      };
+    }
+  }
+
+  /**
+   * Enhanced player resolution with offline/non-existent player detection
+   * Supports partial matching and provides structured error messages for MCP
+   */
+  private resolveTargetPlayer(targetPlayer: string): {
+    found: boolean;
+    user?: User;
+    character?: Actor;
+    targetName: string;
+    errorType?: 'PLAYER_OFFLINE' | 'PLAYER_NOT_FOUND' | 'CHARACTER_NOT_FOUND';
+    errorMessage?: string;
+  } {
+    const searchTerm = targetPlayer.toLowerCase().trim();
+
+    // FIRST: Check all registered users (both active and inactive) for player name match
+    const allUsers = Array.from(game.users?.values() || []);
+
+    // Try exact player name match first (active and inactive users)
+    let user = allUsers.find((u: User) => u.name?.toLowerCase() === searchTerm);
+
+    if (user) {
+      const isActive = user.active;
+
+      if (!isActive) {
+        // Player exists but is offline
+        return {
+          found: false,
+          user,
+          targetName: user.name || 'Unknown Player',
+          errorType: 'PLAYER_OFFLINE',
+          errorMessage: `Player "${user.name}" is registered but not currently logged in. They need to be online to receive roll requests.`,
+        };
+      }
+
+      // Find the player's character for roll calculations
+      const playerCharacter = characterOf(user);
+
+      return {
+        found: true,
+        user,
+        ...(playerCharacter && { character: playerCharacter }), // Include character only if found
+        targetName: user.name || 'Unknown Player',
+      };
+    }
+
+    // Try partial player name match (active and inactive users)
+    if (!user) {
+      user = allUsers.find((u: User) => {
+        return Boolean(u.name?.toLowerCase().includes(searchTerm));
+      });
+
+      if (user) {
+        const isActive = user.active;
+
+        if (!isActive) {
+          // Player exists but is offline
+          return {
+            found: false,
+            user,
+            targetName: user.name || 'Unknown Player',
+            errorType: 'PLAYER_OFFLINE',
+            errorMessage: `Player "${user.name}" is registered but not currently logged in. They need to be online to receive roll requests.`,
+          };
+        }
+
+        // Find the player's character for roll calculations
+        const playerCharacter = characterOf(user);
+
+        return {
+          found: true,
+          user,
+          ...(playerCharacter && { character: playerCharacter }), // Include character only if found
+          targetName: user.name || 'Unknown Player',
+        };
+      }
+    }
+
+    // SECOND: Try to find by character name (exact match, then partial match)
+    let character = game.actors?.find(
+      (actor: Actor) => actor.name?.toLowerCase() === searchTerm && actor.hasPlayerOwner
+    );
+
+    if (character) {
+    }
+
+    // If no exact character match, try partial match
+    if (!character) {
+      character = game.actors?.find((actor: Actor) => {
+        return Boolean(actor.name?.toLowerCase().includes(searchTerm) && actor.hasPlayerOwner);
+      });
+
+      if (character) {
+      }
+    }
+
+    if (character) {
+      // Find the actual player owner (not GM) of this character
+      const owners = allUsers.filter(
+        (u: User) => !u.isGM && character.testUserPermission(u, 'OWNER')
+      );
+      // Several players can own a character; the one who plays it is asked, then one who is online.
+      const ownerUser =
+        owners.find((u: any) => u.character?.id === character.id) ??
+        owners.find((u: User) => u.active) ??
+        owners[0];
+
+      if (ownerUser) {
+        const isOwnerActive = ownerUser.active;
+
+        if (!isOwnerActive) {
+          // Character owner exists but is offline
+          return {
+            found: false,
+            user: ownerUser,
+            character,
+            targetName: ownerUser.name || 'Unknown Player',
+            errorType: 'PLAYER_OFFLINE',
+            errorMessage: `Player "${ownerUser.name}" (owner of character "${character.name}") is registered but not currently logged in. They need to be online to receive roll requests.`,
+          };
+        }
+
+        return {
+          found: true,
+          user: ownerUser,
+          character,
+          targetName: ownerUser.name || 'Unknown Player',
+        };
+      } else {
+        // No player owner found - character is GM-only controlled
+        // Still return found=true but without user, GM can still roll for it
+        return {
+          found: true,
+          character,
+          targetName: character.name || 'Unknown Character',
+          // user is omitted (undefined) for GM-only characters
+        };
+      }
+    }
+
+    // THIRD: Check if the search term might be a character that exists but has no player owner
+    const anyCharacter = game.actors?.find((actor: Actor) => {
+      if (!actor.name) return false;
+      return (
+        actor.name.toLowerCase() === searchTerm || actor.name.toLowerCase().includes(searchTerm)
+      );
+    });
+
+    if (anyCharacter && !anyCharacter.hasPlayerOwner) {
+      return {
+        found: true,
+        character: anyCharacter,
+        targetName: anyCharacter.name || 'Unknown Character',
+        // No user for GM-controlled characters
+      };
+    }
+
+    // No player or character found at all
+
+    return {
+      found: false,
+      targetName: targetPlayer,
+      errorType: 'PLAYER_NOT_FOUND',
+      errorMessage: `No player or character named "${targetPlayer}" found. Available players: ${
+        allUsers
+          .filter(u => !u.isGM)
+          .map(u => u.name)
+          .join(', ') || 'none'
+      }`,
+    };
+  }
+
+  /**
+   * Build roll formula based on roll type and target using Foundry's roll data system
+   */
+  private buildRollFormula(
+    rollType: string,
+    rollTarget: string,
+    rollModifier: string,
+    character?: Actor
+  ): string {
+    let baseFormula = '1d20';
+
+    const pf2eMod =
+      character && (game.system as any)?.id === 'pf2e' && rollType !== 'custom'
+        ? pf2eModifier(character, rollType, rollTarget)
+        : undefined;
+
+    if (character && (game.system as any)?.id === 'pf2e' && rollType !== 'custom') {
+      // PF2e keeps modifiers on Statistics, not in the dnd5e roll data
+      if (pf2eMod !== null && pf2eMod !== undefined) {
+        baseFormula = `1d20${pf2eMod >= 0 ? '+' : '-'}${Math.abs(pf2eMod)}`;
+      }
+    } else if (character) {
+      // Use Foundry's getRollData() to get calculated modifiers including active effects
+      const rollData = character.getRollData() as any; // Type assertion for Foundry's dynamic roll data
+
+      switch (rollType) {
+        case 'ability':
+          // Use calculated ability modifier from roll data
+          const abilityMod = rollData.abilities?.[rollTarget]?.mod ?? 0;
+          baseFormula = `1d20+${abilityMod}`;
+          break;
+
+        case 'skill':
+          // Map skill name to skill code (D&D 5e uses 3-letter codes)
+          const skillCode = this.getSkillCode(rollTarget);
+          // Use calculated skill total from roll data (includes ability mod + proficiency + bonuses)
+          const skillMod = rollData.skills?.[skillCode]?.total ?? 0;
+          baseFormula = `1d20+${skillMod}`;
+          break;
+
+        case 'save':
+          // Use saving throw modifier from roll data
+          // Local patch: dnd5e 5.x stores the save as an object ({ value, ... })
+          const saveRaw = rollData.abilities?.[rollTarget]?.save;
+          const saveMod =
+            (typeof saveRaw === 'object' ? saveRaw?.value : saveRaw) ??
+            rollData.abilities?.[rollTarget]?.mod ??
+            0;
+          baseFormula = `1d20+${saveMod}`;
+          break;
+
+        case 'initiative':
+          // Use initiative modifier from attributes or dex mod
+          const initMod = rollData.attributes?.init?.mod ?? rollData.abilities?.dex?.mod ?? 0;
+          baseFormula = `1d20+${initMod}`;
+          break;
+
+        case 'custom':
+          baseFormula = rollTarget; // Use rollTarget as the formula directly
+          break;
+
+        default:
+          baseFormula = '1d20';
+      }
+    } else {
+      console.warn(`[${MODULE_ID}] No character provided for roll formula, using base 1d20`);
+    }
+
+    // Add modifier if provided
+    if (rollModifier && rollModifier.trim()) {
+      const modifier =
+        rollModifier.startsWith('+') || rollModifier.startsWith('-')
+          ? rollModifier
+          : `+${rollModifier}`;
+      baseFormula += modifier;
+    }
+
+    return baseFormula;
+  }
+
+  /**
+   * Map skill names to D&D 5e skill codes
+   */
+  private getSkillCode(skillName: string): string {
+    const skillMap: { [key: string]: string } = {
+      acrobatics: 'acr',
+      'animal handling': 'ani',
+      animalhandling: 'ani',
+      arcana: 'arc',
+      athletics: 'ath',
+      deception: 'dec',
+      history: 'his',
+      insight: 'ins',
+      intimidation: 'itm',
+      investigation: 'inv',
+      medicine: 'med',
+      nature: 'nat',
+      perception: 'prc',
+      performance: 'prf',
+      persuasion: 'per',
+      religion: 'rel',
+      'sleight of hand': 'slt',
+      sleightofhand: 'slt',
+      stealth: 'ste',
+      survival: 'sur',
+    };
+
+    const normalizedName = skillName.toLowerCase().replace(/\s+/g, '');
+    const skillCode =
+      skillMap[normalizedName] || skillMap[skillName.toLowerCase()] || skillName.toLowerCase();
+
+    return skillCode;
+  }
+
+  /**
+   * Build roll button label
+   */
+  private buildRollButtonLabel(rollType: string, rollTarget: string, isPublic: boolean): string {
+    const visibility = isPublic ? 'Public' : 'Private';
+
+    switch (rollType) {
+      case 'ability':
+        return `${rollTarget.toUpperCase()} Ability Check (${visibility})`;
+      case 'skill':
+        return `${rollTarget.charAt(0).toUpperCase() + rollTarget.slice(1)} Skill Check (${visibility})`;
+      case 'save':
+        return `${rollTarget.toUpperCase()} Saving Throw (${visibility})`;
+      case 'attack':
+        return `${rollTarget} Attack (${visibility})`;
+      case 'initiative':
+        return `Initiative Roll (${visibility})`;
+      case 'custom':
+        return `Custom Roll (${visibility})`;
+      default:
+        return `Roll (${visibility})`;
+    }
+  }
+
+  /**
+   * Restore roll button states from persistent storage
+   * Called when chat messages are rendered to maintain state across sessions
+   */
+
+  /**
+   * Attach click handlers to roll buttons and handle visibility
+   * Called by global renderChatMessageHTML hook in main.ts
+   */
+  public attachRollButtonHandlers(html: JQuery): void {
+    const currentUserId = game.user?.id;
+    const isGM = game.user?.isGM;
+
+    // Note: Roll state restoration now handled by ChatMessage content, not DOM manipulation
+
+    // Handle button visibility and styling based on permissions and public/private status
+    // IMPORTANT: Skip styling for buttons that are already in rolled state
+    html.find('.mcp-roll-button').each((_index, element) => {
+      const button = $(element);
+      const targetUserId = button.data('target-user-id');
+      const isPublicRollRaw = button.data('is-public');
+      const isPublicRoll = isPublicRollRaw === true || isPublicRollRaw === 'true';
+
+      // Note: No need to check for rolled state - ChatMessage.update() replaces buttons with completion status
+
+      // Determine if user can interact with this button
+      const canClickButton = isGM || (targetUserId && targetUserId === currentUserId);
+
+      if (isPublicRoll) {
+        // Public roll: show to all players, but style differently for non-clickable users
+        if (canClickButton) {
+          // Can click: normal active button
+          button.css({
+            background: '#4CAF50',
+            cursor: 'pointer',
+            opacity: '1',
+          });
+        } else {
+          // Cannot click: disabled/informational style
+          button.css({
+            background: '#9E9E9E',
+            cursor: 'not-allowed',
+            opacity: '0.7',
+          });
+          button.prop('disabled', true);
+        }
+      } else {
+        // Private roll: only show to target user and GM
+        if (canClickButton) {
+          button.show();
+        } else {
+          button.hide();
+        }
+      }
+    });
+
+    // Attach click handlers to roll buttons
+    html.find('.mcp-roll-button').on('click', async event => {
+      const button = $(event.currentTarget);
+
+      // Ignore clicks on disabled buttons
+      if (button.prop('disabled')) {
+        return;
+      }
+
+      // Prevent double-clicks by immediately disabling the button
+      button.prop('disabled', true);
+      const originalText = button.text();
+      button.text('🎲 Rolling...');
+
+      // Check if this button is already being processed by another user
+      const buttonId = button.data('button-id');
+      if (buttonId && this.isRollButtonProcessing(buttonId)) {
+        button.text('🎲 Processing...');
+        return;
+      }
+
+      // Mark this button as being processed
+      if (buttonId) {
+        this.setRollButtonProcessing(buttonId, true);
+      }
+
+      // Validate button has required data
+      if (!buttonId) {
+        console.warn(`[${MODULE_ID}] Button missing button-id data attribute`);
+        button.prop('disabled', false);
+        button.text(originalText);
+        return;
+      }
+
+      const rollFormula = button.data('roll-formula');
+      const rollLabel = button.data('roll-label');
+      const isPublicRaw = button.data('is-public');
+      const isPublic = isPublicRaw === true || isPublicRaw === 'true'; // Convert to proper boolean
+      const characterId = button.data('character-id');
+      const targetUserId = button.data('target-user-id');
+      const isGmRoll = game.user?.isGM || false; // Determine if this is a GM executing the roll
+
+      // Check if user has permission to execute this roll
+      // Allow GM to roll for any character, or allow character owner to roll for their character
+      const canExecuteRoll = game.user?.isGM || (targetUserId && targetUserId === game.user?.id);
+
+      if (!canExecuteRoll) {
+        console.warn(`[${MODULE_ID}] Permission denied for roll execution`);
+        ui.notifications?.warn('You do not have permission to execute this roll');
+        return;
+      }
+
+      try {
+        // Local patch: native dnd5e roll with its dialog (advantage mode preselected)
+        const nativeCharacter = characterId ? game.actors?.get(characterId) : null;
+        const native = await this.mcpNativeRoll(nativeCharacter, button, isPublic);
+        if (native === 'cancelled') {
+          button.prop('disabled', false);
+          button.text(originalText);
+          return;
+        }
+        if (native === 'rolled') {
+          try {
+            // read the id from the button: a later `const buttonId` in this block shadows the outer one
+            await this.updateRollButtonMessage(button.data('button-id'), game.user.id, rollLabel);
+          } catch (updateError) {
+            console.error(`[${MODULE_ID}] Failed to update chat message:`, updateError);
+            button.prop('disabled', true).text('✓ Rolled');
+          }
+          return;
+        }
+
+        // Create and evaluate the roll
+        const roll = new Roll(rollFormula);
+        await roll.evaluate();
+
+        // Get the character for speaker info
+        const character = characterId ? game.actors?.get(characterId) : null;
+
+        // Use the modern Foundry v13 approach with roll.toMessage()
+        const whisperTargets: string[] = [];
+
+        if (!isPublic) {
+          // For private rolls: whisper to target + GM
+          if (targetUserId) {
+            whisperTargets.push(targetUserId);
+          }
+          // Add all active GMs
+          const gmUsers = game.users?.filter((u: User) => u.isGM && u.active);
+          if (gmUsers) {
+            for (const gm of gmUsers) {
+              if (gm.id && !whisperTargets.includes(gm.id)) {
+                whisperTargets.push(gm.id);
+              }
+            }
+          }
+        }
+
+        const messageData: any = {
+          speaker: ChatMessage.getSpeaker({ actor: character }),
+          flavor: `${rollLabel} ${isGmRoll ? '(GM Override)' : ''}`,
+        };
+
+        await postRoll(roll, messageData, whisperTargets);
+
+        // Update the ChatMessage to reflect rolled state
+        const buttonId = button.data('button-id');
+        if (buttonId && game.user?.id) {
+          try {
+            await this.updateRollButtonMessage(buttonId, game.user.id, rollLabel);
+          } catch (updateError) {
+            console.error(`[${MODULE_ID}] Failed to update chat message:`, updateError);
+            console.error(
+              `[${MODULE_ID}] Error details:`,
+              updateError instanceof Error ? updateError.stack : updateError
+            );
+            // Fall back to DOM manipulation if message update fails
+            button.prop('disabled', true).text('✓ Rolled');
+          }
+        } else {
+          console.warn(`[${MODULE_ID}] Cannot update ChatMessage - missing buttonId or userId:`, {
+            buttonId,
+            userId: game.user?.id,
+          });
+        }
+      } catch (error) {
+        console.error(`[${MODULE_ID}] Error executing roll:`, error);
+        ui.notifications?.error('Failed to execute roll');
+
+        // Re-enable button on error so user can try again
+        button.prop('disabled', false);
+        button.text(originalText);
+      } finally {
+        // Clear processing state
+        if (buttonId) {
+          this.setRollButtonProcessing(buttonId, false);
+        }
+      }
+    });
+  }
+
+  /**
+   * Save roll button state to persistent storage
+   */
+  async saveRollState(buttonId: string, userId: string): Promise<void> {
+    // LEGACY METHOD - Redirecting to new ChatMessage.update() system
+
+    try {
+      // Use the new ChatMessage.update() approach instead
+      const rollLabel = 'Legacy Roll'; // We don't have the label here, use generic
+      await this.updateRollButtonMessage(buttonId, userId, rollLabel);
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Legacy saveRollState redirect failed:`, error);
+      // Don't throw - we don't want to break the old system completely
+    }
+  }
+
+  /**
+   * Get roll button state from persistent storage
+   */
+  getRollState(
+    buttonId: string
+  ): { rolled: boolean; rolledBy?: string; rolledByName?: string; timestamp?: number } | null {
+    validateFoundryState();
+
+    try {
+      const rollStates = game.settings.get(MODULE_ID, 'rollStates') || {};
+      return rollStates[buttonId] || null;
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Error getting roll state:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Save button ID to message ID mapping for ChatMessage updates
+   */
+  saveRollButtonMessageId(buttonId: string, messageId: string): void {
+    try {
+      const buttonMessageMap = game.settings.get(MODULE_ID, 'buttonMessageMap') || {};
+      buttonMessageMap[buttonId] = messageId;
+      game.settings.set(MODULE_ID, 'buttonMessageMap', buttonMessageMap);
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Error saving button-message mapping:`, error);
+    }
+  }
+
+  /**
+   * Get message ID for a roll button
+   */
+  getRollButtonMessageId(buttonId: string): string | null {
+    try {
+      const buttonMessageMap = game.settings.get(MODULE_ID, 'buttonMessageMap') || {};
+      return buttonMessageMap[buttonId] || null;
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Error getting button-message mapping:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Update the ChatMessage to replace button with rolled state
+   */
+  async updateRollButtonMessage(
+    buttonId: string,
+    userId: string,
+    rollLabel: string
+  ): Promise<void> {
+    try {
+      // Get the message ID for this button
+      const messageId =
+        this.getRollButtonMessageId(buttonId) ||
+        game.messages?.find((m: any) =>
+          String(m.content || '').includes(`data-button-id="${buttonId}"`)
+        )?.id;
+
+      if (!messageId) {
+        return; // already gone (another client may have deleted the answered request)
+      }
+
+      // Get the chat message
+      const chatMessage = game.messages?.get(messageId);
+
+      if (!chatMessage) {
+        return; // already gone (another client may have deleted the answered request)
+      }
+
+      // Check permissions before attempting update
+      const canUpdate = chatMessage.canUserModify(game.user, 'delete');
+
+      if (!canUpdate && !game.user?.isGM) {
+        // Non-GM user cannot update message - request GM to do it via socket
+
+        // Find online GM
+        const onlineGM = game.users?.find(u => u.isGM && u.active);
+        if (!onlineGM) {
+          throw new Error('No Game Master is online to update the chat message');
+        }
+
+        // Send socket request to GM
+        if (game.socket) {
+          game.socket.emit('module.foundry-mcp-bridge', {
+            type: 'requestMessageUpdate',
+            buttonId,
+            userId,
+            rollLabel,
+            messageId,
+            fromUserId: game.user.id,
+            targetGM: onlineGM.id,
+          });
+          return; // Exit early - GM will handle the update
+        } else {
+          throw new Error('Socket not available for GM communication');
+        }
+      }
+
+      // Local patch: delete the request once rolled, so a reload never shows an active button again
+      await chatMessage.delete().catch(() => {});
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Error updating roll button message:`, error);
+      console.error(`[${MODULE_ID}] Error stack:`, error instanceof Error ? error.stack : error);
+      throw error;
+    }
+  }
+
+  /**
+   * Request GM to save roll state (for non-GM users who can't write to world settings)
+   */
+  requestRollStateSave(buttonId: string, userId: string): void {
+    // LEGACY METHOD - Redirecting to new ChatMessage.update() system
+
+    try {
+      // Use the new ChatMessage.update() approach instead
+      const rollLabel = 'Legacy Roll'; // We don't have the label here, use generic
+      this.updateRollButtonMessage(buttonId, userId, rollLabel)
+        .then(() => {})
+        .catch(error => {
+          console.error(`[${MODULE_ID}] Legacy requestRollStateSave redirect failed:`, error);
+          // If the new system fails, just log it - don't use the old socket system
+        });
+    } catch (error) {
+      console.error(`[${MODULE_ID}] Error in legacy requestRollStateSave redirect:`, error);
+    }
+  }
+
+  /**
+   * Check if a roll button is currently being processed
+   */
+  private isRollButtonProcessing(buttonId: string): boolean {
+    return this.rollButtonProcessingStates.get(buttonId) || false;
+  }
+
+  /**
+   * Set roll button processing state
+   */
+  private setRollButtonProcessing(buttonId: string, processing: boolean): void {
+    if (processing) {
+      this.rollButtonProcessingStates.set(buttonId, true);
+    } else {
+      this.rollButtonProcessingStates.delete(buttonId);
+    }
+  }
+
+  /**
+   * Local patch: roll skill/save/ability checks through dnd5e so the player gets
+   * the roll dialog (advantage/disadvantage) and dnd5e's own bonuses apply.
+   * Returns 'rolled', 'cancelled' (dialog closed) or 'skip' (use the formula).
+   */
+  private async mcpNativeRoll(
+    character: any,
+    button: JQuery,
+    isPublic: boolean
+  ): Promise<'rolled' | 'cancelled' | 'skip'> {
+    const type = String(button.data('roll-type') || '');
+    const target = String(button.data('roll-target') || '')
+      .toLowerCase()
+      .trim();
+    const modifier = String(button.data('roll-modifier') || '').trim();
+
+    if (character && game.system?.id === 'pf2e' && !modifier && ['skill', 'save'].includes(type)) {
+      // Roll through the PF2e statistic: the player gets PF2e's own roll dialog and the
+      // chat card carries the check context (outcome, DC) that get-chat-messages reads.
+      const statistic = pf2eStatistic(character, type, target);
+      if (!statistic || typeof statistic.roll !== 'function') return 'skip';
+      const dc = Number(button.data('dc'));
+      const result = await statistic.roll({
+        ...visibilityOption(isPublic ? 'public' : 'gm'),
+        ...(Number.isFinite(dc) && button.data('dc') !== '' ? { dc: { value: dc } } : {}),
+      });
+      return result ? 'rolled' : 'cancelled';
+    }
+
+    if (
+      !character ||
+      game.system?.id !== 'dnd5e' ||
+      modifier ||
+      !['skill', 'save', 'ability'].includes(type)
+    ) {
+      return 'skip';
+    }
+    const SKILLS: Record<string, string> = {
+      acrobatics: 'acr',
+      'animal handling': 'ani',
+      arcana: 'arc',
+      athletics: 'ath',
+      deception: 'dec',
+      history: 'his',
+      insight: 'ins',
+      intimidation: 'itm',
+      investigation: 'inv',
+      medicine: 'med',
+      nature: 'nat',
+      perception: 'prc',
+      performance: 'prf',
+      persuasion: 'per',
+      religion: 'rel',
+      'sleight of hand': 'slt',
+      stealth: 'ste',
+      survival: 'sur',
+    };
+    const ABILITIES: Record<string, string> = {
+      str: 'str',
+      strength: 'str',
+      dex: 'dex',
+      dexterity: 'dex',
+      con: 'con',
+      constitution: 'con',
+      int: 'int',
+      intelligence: 'int',
+      wis: 'wis',
+      wisdom: 'wis',
+      cha: 'cha',
+      charisma: 'cha',
+    };
+    const mode = String(button.data('advantage-mode') || 'normal');
+    const config = { advantage: mode === 'advantage', disadvantage: mode === 'disadvantage' };
+    // defaultButton selects the dialog's preselected button; config.advantage alone gets overridden
+    const dialog =
+      mode === 'normal'
+        ? { configure: true }
+        : { configure: true, options: { defaultButton: mode } };
+    const message = visibilityOption(isPublic ? 'public' : 'gm');
+    let result: any;
+    if (type === 'skill') {
+      const skill = SKILLS[target] || target;
+      if (!character.system?.skills?.[skill] || typeof character.rollSkill !== 'function') {
+        return 'skip';
+      }
+      result = await character.rollSkill({ skill, ...config }, dialog, message);
+    } else {
+      const ability = ABILITIES[target];
+      const fn = type === 'save' ? character.rollSavingThrow : character.rollAbilityCheck;
+      if (!ability || typeof fn !== 'function') return 'skip';
+      result = await fn.call(character, { ability, ...config }, dialog, message);
+    }
+    const rolled = Array.isArray(result) ? result.length > 0 : Boolean(result);
+    return rolled ? 'rolled' : 'cancelled';
+  }
+}

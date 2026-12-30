@@ -1,0 +1,325 @@
+[
+  {
+    "name": "world",
+    "description": "Information about the connected Foundry world and what the MCP may do in it.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- info(): Get basic information about the Foundry world and system\n- permissions(identifier?, documentType?): Show Foundry world permissions by user role.\n- reload(): Reload this GM browser, which applies a module switch. The bridge reconnects by itself; players are not reloaded.\n- capabilities(): The game system, the access level, and which gated features are on. Call it first.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "documents",
+    "description": "Any Foundry document, in the world or in a compendium pack: an actor, an item or effect on an actor, a scene and its walls, lights and tiles, a journal and its pages, a playlist, a macro, a folder. Call schema first for the fields of a type in this world; kinds (inventory, spells, features) group the item types of an actor.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- schema(type?, subtype?): The types of this world, or the fields, subtypes and an example of one type; also the kinds of item.\n- list(type*, subtype?, kind?, parent?, pack?, query?, filter?, fields?, …+2): List documents of a type, in the world, inside a parent, or in a pack; paged.\n- get(type*, id?, name?, parent?, pack?, fields?, maxChars?): Read one document, or only some of its fields. A very large one is summarised.\n- create(type*, subtype?, kind?, parent?, pack?, folder?, from?, data?, …+1): Create documents from data or a JSON file, or copy a compendium entry with from; inside a parent for embedded ones.\n- update(type*, subtype?, id?, name?, parent?, pack?, folder?, data?, …+1): Change documents with data or a JSON file: one by id or name, or a list of changes that each carry an id.\n- delete(type*, subtype?, id?, name?, parent?, pack?, folder?, confirm?, …+1) (delete): Delete one document, or several with confirm; a folder, with or without its contents.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "actors",
+    "description": "What is more than a data change on an actor: a compact view, using an item or casting a spell, placing it on the scene, who owns it, the party and creature cards. Creating, changing and deleting actors and the items and effects on them is `documents`.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- get(identifier*): Retrieve character information optimized for minimal token usage.\n- use(actorIdentifier*, itemIdentifier*, targets?, consume?, spellLevel?, waitMs?): Use an item, cast a spell or use a feature of an actor with the system's own rules.\n- place(actorIds*, placement?, hidden?): Drop existing actors on the current scene as tokens.\n- set-ownership(actorIdentifier*, playerIdentifier*, permissionLevel*, confirmBulkOperation?): Assign ownership permissions for actors to players.\n- remove-ownership(actorIdentifier*, playerIdentifier*, confirmRemoval?): Remove ownership permissions (set to NONE) for specific actors and players.\n- list-ownership(actorIdentifier?, playerIdentifier?): List current ownership permissions for actors, showing which players have what access levels.\n- party-status(includeFeatures?): Compact live status of all player characters in one call (dnd5e or pf2e).\n- creature-card(target?, actor?, sceneIdentifier?): Compact stat block (dnd5e or pf2e) with derived values for a token on the scene (target) or a world actor (ac…\n\n{\"action\":\"describe\"} lists the actions of this world's game system (including system-specific ones); {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "compendium",
+    "description": "Compendium packs: search, read an entry of any type, list packs, find creatures by criteria, and make or delete world packs. Entries of a pack are `documents` with `pack`; copying one into the world is `documents` `create` with `from`.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- search(query*, packType?, filters?, limit?): Search through compendium packs by name.\n- get(packId*, itemId*, compact?): Read one pack entry of any type (item, actor, journal, roll table, scene, macro, playlist, cards, adventure); compact: true shortens it.\n- find-creatures(challengeRating?, creatureType?, size?, hasSpells?, hasLegendaryActions?, level?, traits?, rarity?, …+8): MULTI-SYSTEM CREATURE DISCOVERY: Get a comprehensive list of creatures matching specific criteria.\n- packs(type?): List compendium packs with their type, lock and write state.\n- create-pack(label*, type*, name?): Create a world compendium pack.\n- delete-pack(identifier*, confirmDelete*) (delete): Delete a world compendium pack (system and module packs are refused).\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "scenes",
+    "description": "Scenes as the table sees them: look at the current one, list them, switch, ping, pull the players, weather and fog. Making or changing a scene, its background and music, and its walls, lights and tiles is `documents`.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- current(includeTokens?, includeHidden?): Get information about the currently active scene, including tokens, layout, and the music binding (playlist +…\n- list(filter?, include_active_only?): List all available Foundry VTT scenes with their details, including the music binding (playlist + playlistSou…\n- activate(scene_identifier*, optimize_view?, mode?): Switch to a different Foundry VTT scene by name or ID\n- ping(sceneIdentifier?, target?, x?, y?): Ping a token or a point on the scene the GM browser is showing.\n- pull-players(sceneIdentifier?, target?, x?, y?): Ping and pull every player view to a token or point.\n- reset-fog(sceneIdentifier?) (delete): Reset the fog of war of a scene.\n- set-weather(weather*, sceneIdentifier?): Set the weather effect of a scene (an empty string clears it).\n- list-weather(): List the available weather effects.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "tokens",
+    "description": "Tokens on the current scene: look at one, move it, and set its conditions. Changing or deleting a token is `documents` (type `Token`, the scene as `parent`).\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- get(tokenId*): Get detailed information about a specific token including all properties and linked actor data\n- move(tokenId*, x*, y*, animate?): Move a token to a new position on the current scene.\n- toggle-condition(tokenId*, conditionId*, active?): Toggle a status effect/condition on or off for a token.\n- list-conditions(): Get a list of all available status effects/conditions that can be applied to tokens in the current game system\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "combat",
+    "description": "The combat tracker of a scene: read it, run it, and apply damage or healing.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- status(sceneIdentifier?): Round, turn and combatants with initiative, HP, AC and state.\n- add(targets?, include?, sceneIdentifier?): Put tokens into the combat; creates the combat if there is none.\n- remove(targets*, sceneIdentifier?): Take tokens out of the combat.\n- initiative(mode*, who?, targets?, initiative?, sceneIdentifier?): Roll or set the initiative of tokens.\n- advance(to*, sceneIdentifier?): Start the combat or move to another turn or round.\n- defeated(targets*, defeated?, sceneIdentifier?): Mark tokens defeated (defeated=false undoes it).\n- apply-damage(targets*, amount*, sceneIdentifier?, type?, multiplier?, allMatches?): Apply damage or healing to tokens (dnd5e or pf2e).\n- end(sceneIdentifier?) (delete): End the combat by deleting it.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "chat",
+    "description": "Speak as an actor or the GM, ask players to roll, read the chat log, roll for the GM.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- post(content*, actorIdentifier?, tokenId?, language?, chatLog?, whisperTo?, html?, style?): Say something in the chat.\n- request-rolls(rollType*, rollTarget*, targetPlayer*, isPublic*, userConfirmedVisibility*, dc?, rollModifier?, flavor?, …+1): Request dice rolls from players with interactive buttons.\n- get-messages(limit?, since?, beforeId?, actor?, kinds?, rollsOnly?, includeText?, textLength?): Read the Foundry chat log as structured events (GM view, includes whispers), oldest first, so you can tell wh…\n- gm-roll(formula?, sceneIdentifier?, targets?, rollType?, key?, advantageMode?, visibility?, flavor?): Roll hidden from the players.\n- roll-table(table*, visibility?): Draw from a roll table. Listing the tables is `documents` (type `RollTable`).\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "journals",
+    "description": "Journals and quests: read and search them, and build quest journals and campaign dashboards. Changing a page is `documents` (type `JournalEntryPage`).\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- list(filterQuests?, includeContent?, journalId?, pageId?): List journals and their pages, or read one journal or page.\n- search(searchQuery*, searchType?): Search through all pages of all journal entries for specific content or keywords.\n- create-quest(questTitle*, questDescription*, questType?, difficulty?, location?, questGiver?, npcName?, rewards?, …+2): Create a new quest journal entry with AI-generated content based on natural language description\n- update-quest(journalId*, newContent*, updateType*, pageId?, newPageName?): Update an existing quest journal with new progress information.\n- link-quest(journalId*, npcName*, relationship*): Link an existing quest journal to an NPC in the world\n- create-dashboard(campaignTitle*, campaignDescription*, template*, customParts?, defaultQuestGiver?, defaultLocation?): Create a comprehensive campaign dashboard journal with navigation, progress tracking, and part management\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "settings",
+    "description": "Foundry settings of the core, the game system and the modules: find, read and change them. The settings of the bridge module itself, the module list (use modules), the player role permissions and anything that looks like a secret cannot be changed from here.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- list(query?, namespace?, scope?, all?, limit?, offset?): Settings with their value and default; the ones Foundry shows in its settings window unless all is set.\n- get(key*): One setting: value, default, hint, choices and whether it can be changed from here.\n- set(key*, value*): Change a setting. Says when it needs a reload. A client setting is stored in this GM browser only.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "time",
+    "description": "The real-time clock of Simple Calendar Reborn, run in the primary GM browser. Needs that module.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- status(): Whether the clock is started, paused or stopped.\n- control(command*): Start, pause or stop the clock.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "audio",
+    "description": "Playback of playlists and their sounds. Making and changing playlists and sounds is `documents`.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- control(playlist*, command*, sound?): Playback control for playlists and their sounds: play (playAll), stop (stopAll), cycle-mode (sequential -> sh…\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "modules",
+    "description": "The Foundry modules of this world: what is installed and what runs, and switching them on or off. Foundry applies a switch only when the world loads again, so every browser has to reload (F5) afterwards; the bridge reconnects by itself.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- list(active?, query?, limit?, offset?): Installed modules with version, whether they run, and pendingReload for a switch that is not applied yet.\n- get(id*): One module: description, authors, compatibility, what it requires and who requires it.\n- set-active(active*, id?, ids?, withDependencies?, withDependents?): Switch modules on or off. Applied only after a reload of every browser. The bridge module itself cannot be switched off.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "diagnostics",
+    "description": "The GM browser, by module: its errors and warnings, and measuring its writes, messages, hook time and redraws.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- errors(since?, source?, level?, limit?, clear?): Errors and warnings, newest first, with their source (module:<id>, system:<id>, core).\n- measure-start(label?, maxMinutes?): Start counting writes, messages, hook time per module and redraws.\n- measure-status(top?): The counts so far.\n- measure-stop(top?): Stop and return the counts by module.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "ui",
+    "description": "Windows of the GM browser: list, open a sheet, close, and press a button in a window or chat card as the GM. Reports what opened or closed, new messages and errors.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- windows(all?, maxChars?): Open windows with id, document and buttons.\n- open(uuid?, documentType?, name?, waitMs?, maxChars?): Open a document's sheet; returns its text, buttons and errors.\n- close(window*): Close a window.\n- click(button*, window?, message?, index?, waitMs?) (delete): Press a button. Needs Full access: a button can delete.\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "macros",
+    "description": "Run Foundry macros and scripts. Running code is off unless a GM switches on \"Allow script and macro execution\" in the module settings; every run is whispered to the GM as a chat card. Making and changing macros is `documents` (type `Macro`).\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- execute(macro*, args?, timeoutMs?) (execute): Run a macro in the GM browser; returns its result, logs and errors.\n- run-script(code*, args?, timeoutMs?) (execute): Execute JavaScript (an async function body) in the GM browser with the Foundry API (game, canvas, CONFIG, fou…\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "images",
+    "description": "Images: bring a local file into the world, and generate maps with ComfyUI. Generating is off unless a GM switches it on in the module settings.\n\nCall with {\"action\": \"<name>\", \"params\": {...}}. Parameters: * required, ? optional.\n- upload(path*, subfolder?, filename?): Upload a local image file (on the machine running this MCP server) into the active Foundry world, returning t…\n- generate(prompt*, scene_name*, size?, grid_size?): Start AI map generation using D&D Battlemaps SDXL (async)\n- status(job_id*): Check status of map generation job.\n- cancel(job_id*): Cancel a running map generation job\n\n{\"action\":\"describe\"} lists the actions of this world's game system; {\"action\":\"describe\",\"params\":{\"action\":\"<name>\"}} returns the full parameter schema of one action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action to run, from the list in the description."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Arguments of the action. Use describe for the full schema."
+        }
+      },
+      "required": ["action"]
+    }
+  }
+]
