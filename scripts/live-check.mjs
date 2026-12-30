@@ -4,11 +4,13 @@
 // browser. Everything it creates is named with PREFIX; whatever it cannot delete is listed.
 //
 //   node scripts/live-check.mjs            read, create, change and delete test objects
-//   node scripts/live-check.mjs --chat     also posts one chat message (it cannot be deleted)
+//   node scripts/live-check.mjs --reload   also reloads the GM browser at the end
+//   node scripts/live-check.mjs --upload   also uploads an image (the file stays on the server)
 //   node scripts/live-check.mjs --world=<id>   stops before the first change in any other world
 //
 // The fight runs in a scene of its own, and only while no fight runs in the active scene.
-// What it can only check with a human: ownership needs a player user. Those steps report "skipped" with the reason instead of failing.
+// Left out: image and map generation, and actions of other game systems. A step that the world
+// does not allow reports "skipped" with the reason instead of failing.
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -19,7 +21,8 @@ import { fileURLToPath } from 'url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PREFIX = 'zz-mcp-check';
-const withChat = process.argv.includes('--chat');
+const withReload = process.argv.includes('--reload');
+const withUpload = process.argv.includes('--upload');
 const onlyWorld = process.argv.find(arg => arg.startsWith('--world='))?.slice('--world='.length);
 
 const transport = new StdioClientTransport({
@@ -45,6 +48,8 @@ async function call(tool, action, params = {}) {
   }
 }
 
+/** At once, so that a run that is stopped still shows how far it came. */
+const print = r => console.log(`${r.status.padEnd(5)} ${r.name.padEnd(58)}  ${r.detail}`);
 async function step(name, run) {
   const from = Date.now();
   const count = results.length;
@@ -58,6 +63,7 @@ async function step(name, run) {
   }
   const seconds = (Date.now() - from) / 1000;
   if (seconds >= 2) results[count].detail += ` [${seconds.toFixed(1)} s]`;
+  print(results[count]);
 }
 
 const expect = (condition, message) => {
@@ -498,7 +504,8 @@ if (canDelete) {
       if (n) removed.push(`${n} ${type}`);
     }
     for (const type of FOLDER_TYPES) {
-      for (const folder of [IMPORT_FOLDER, `${PREFIX}-folder`, `${PREFIX}-inner2`]) {
+      for (const name of ['import', 'folder', 'inner2', 'quests', 'campaign']) {
+        const folder = `${PREFIX}-${name}`;
         try {
           await deleteFolder(type, folder);
           removed.push(`${type} folder`);
@@ -598,10 +605,6 @@ await step('documents (an effect on the actor)', async () => {
     if (system !== 'pf2e') throw error;
     return `pf2e: ${String(error.message).slice(0, 80)}`;
   }
-});
-await step('actors.set-ownership + remove-ownership', async () => {
-  if (!actorId) skip('no test actor');
-  skip('needs a player user; run by hand');
 });
 
 await step('documents (a playlist and a sound)', async () => {
@@ -765,21 +768,21 @@ await step('actors.place + tokens + documents (Token)', async () => {
   });
 });
 
-if (withChat) {
-  await step('chat.post (GM, html)', async () => {
-    if (!canWrite) skip('read only');
-    await call('chat', 'post', {
-      content: `${PREFIX}: <b>live check</b> message, safe to delete`,
-      html: true,
-    });
-    leftovers.push('one chat message (no tool deletes chat messages)');
-  });
-} else {
-  results.push({ name: 'chat.post', status: 'skip', detail: 'run with --chat; the message stays' });
-}
+await step('chat.post (GM, html, whispered)', async () => {
+  if (!canWrite) skip('read only');
+  if (!messagesBefore) skip('scripts are not allowed, so the message would stay');
+  const content = `${PREFIX}: <b>live check</b>`;
+  const me = await call('macros', 'run-script', { code: 'return game.user.name;' });
+  await call('chat', 'post', { content, html: true, whisperTo: [me.result] });
+  const { events } = await call('chat', 'get-messages', { limit: 5, includeText: 'all' });
+  const mine = events.find(e => e.text?.includes(`${PREFIX}: live check`));
+  expect(mine, 'the message is not in the chat log');
+  expect(mine.visibility === 'whisper', `the message is ${mine.visibility}, not a whisper`);
+});
 
 // --- a fight, in a scene of its own ---------------------------------------------------------------
 const fight = { orcs: [] };
+const questFolders = [];
 const inFight = { sceneIdentifier: `${PREFIX}-arena` };
 const fightStep = (name, run) =>
   step(name, async () => {
@@ -1037,6 +1040,367 @@ if (fight.combat) {
   }
 }
 
+// --- the arena on the GM's screen: tokens, items, scene effects, the chat log -----------------------
+// Viewing a scene changes only what this GM browser shows. Making it the active one moves every
+// player there, so that happens only while no player is logged in.
+let gmView;
+await fightStep('scenes.activate (view, and activate when no player is online)', async () => {
+  const look = async () =>
+    (
+      await call('macros', 'run-script', {
+        code: `return { viewed: canvas.scene?.id, active: game.scenes.active?.id,
+          players: game.users.filter(u => u.active && !u.isGM).length };`,
+      }).catch(() => skip('scripts are not allowed, so the view could not be put back'))
+    ).result;
+  const before = await look();
+  const go = (scene, mode) => call('scenes', 'activate', { scene_identifier: scene, mode });
+  await go(inFight.sceneIdentifier, 'view');
+  gmView = before;
+  let now = await look();
+  expect(now.viewed === fight.scene, 'the GM browser does not show the scene');
+  expect(now.active === before.active, 'viewing a scene moved the players');
+  expect((await call('scenes', 'current')).id, 'no current scene');
+  if (before.players || !before.active) return 'view only';
+  await go(fight.scene, 'activate');
+  now = await look();
+  expect(now.active === fight.scene, 'the scene is not active');
+  await go(before.active, 'activate');
+  await go(fight.scene, 'view');
+  now = await look();
+  expect(now.active === before.active && now.viewed === fight.scene, 'the view was not put back');
+});
+const viewStep = (name, run) =>
+  fightStep(name, () => (gmView ? run() : skip('the test scene is not on screen')));
+
+await viewStep('tokens.toggle-condition (by id and by name)', async () => {
+  const [orc] = fight.orcs;
+  const { conditions } = await call('tokens', 'list-conditions');
+  const raw = conditions.filter(c => /^[A-Z0-9]+\.\w+/.test(c.name)).map(c => c.name);
+  expect(raw.length === 0, `names are not translated: ${raw.slice(0, 3).join(', ')}`);
+  const frightened = conditions.find(c => c.id === 'frightened');
+  if (!frightened) skip('this system has no frightened condition');
+  const toggle = (conditionId, active) =>
+    call('tokens', 'toggle-condition', { tokenId: orc, conditionId, active });
+  const has = async () =>
+    (await call('actors', 'creature-card', { target: orc, ...inFight })).conditions.some(c =>
+      c.startsWith(frightened.name)
+    );
+  expect((await toggle('frightened', true)).conditionName === frightened.name, 'wrong name');
+  expect(await has(), 'the creature is not frightened');
+  await toggle(frightened.name, false);
+  expect(!(await has()), 'still frightened after switching it off by name');
+  await refuses(/Condition not found/, () => toggle('no-such-condition', true));
+});
+
+await viewStep('scenes.ping + pull-players + reset-fog', async () => {
+  const point = { x: 300, y: 300 };
+  const r = await call('scenes', 'ping', { ...inFight, ...point });
+  expect(r.success && r.pull === false && r.point.x === 300, 'no ping');
+  const onToken = await call('scenes', 'ping', { ...inFight, target: fight.hero });
+  expect(onToken.success && onToken.point.x > 600, 'the ping is not on the token');
+  const nowhere = await call('scenes', 'ping', inFight);
+  expect(nowhere.success === false, 'a ping without a place was accepted');
+  if (gmView.players) return 'pull-players left out: players are online';
+  expect((await call('scenes', 'pull-players', { ...inFight, ...point })).pull, 'no pull');
+  expect((await call('scenes', 'reset-fog', inFight)).fog === 'reset', 'fog not reset');
+});
+await fightStep('scenes.list-weather + set-weather', async () => {
+  const { weather } = await call('scenes', 'list-weather');
+  expect(weather.length > 0 && weather[0].id && weather[0].name, 'no weather listed');
+  const stored = async () =>
+    (await call('documents', 'get', { type: 'Scene', id: fight.scene, fields: ['weather'] })).data
+      ?.weather;
+  await call('scenes', 'set-weather', { ...inFight, weather: weather[0].id });
+  expect((await stored()) === weather[0].id, 'the weather was not set');
+  const wrong = await call('scenes', 'set-weather', { ...inFight, weather: 'no-such-weather' });
+  expect(wrong.success === false, 'unknown weather was accepted');
+  await call('scenes', 'set-weather', { ...inFight, weather: '' });
+  expect(!(await stored()), 'the weather was not cleared');
+});
+
+await fightStep('actors.creature-card (a token, and a compendium entry)', async () => {
+  const card = await call('actors', 'creature-card', { target: fight.hero, ...inFight });
+  if (card.success === false) throw new Error(card.error);
+  expect(card.tokenId === fight.hero && card.hp?.max === 30, 'not the card of the token');
+  const found = await firstEntry('Actor');
+  if (!found) return 'no actor pack';
+  const actor = `Compendium.${found.packId}.Actor.${found.itemId}`;
+  const full = await call('actors', 'creature-card', { actor });
+  if (full.success === false) throw new Error(full.error);
+  expect(full.name === found.name && full.ac > 0 && full.hp?.max > 0, 'name, AC or HP is missing');
+  const attacks = full.strikes ?? full.actions;
+  expect(Array.isArray(attacks), 'no list of attacks');
+  if (full.strikes) {
+    expect(
+      full.strikes.every(s => /^[+-]\d+$/.test(s.toHit) && s.damage),
+      'a strike misses its bonus or damage'
+    );
+  }
+  return `${full.name}: AC ${full.ac}, ${attacks.length} attacks`;
+});
+await step('actors.party-status', async () => {
+  const { party, success, error } = await call('actors', 'party-status', { includeFeatures: true });
+  if (success === false) throw new Error(error);
+  expect(Array.isArray(party), 'no party in the answer');
+  expect(
+    party.every(p => p.name && 'hp' in p && 'ac' in p),
+    'a member misses name, HP or AC'
+  );
+  return `${party.length} members`;
+});
+
+await viewStep('actors.use (a potion and a spell) + chat.get-messages', async () => {
+  if (system !== 'pf2e') skip('written for pf2e');
+  if (!actorId) skip('no test actor');
+  const parent = { type: 'Actor', id: actorId };
+  const copy = async (packId, name, data) => {
+    const { documents } = await call('documents', 'list', {
+      type: 'Item',
+      pack: packId,
+      query: name,
+    });
+    const entry = documents?.find(d => d.name === name);
+    if (!entry) skip(`${name} is not in ${packId}`);
+    const from = { packId, itemId: entry.id };
+    const r = await call('documents', 'create', { type: 'Item', parent, from, data });
+    return r.created[0].id;
+  };
+  const read = async (id, field) =>
+    (await call('documents', 'get', { type: 'Item', parent, id, fields: [field] })).data?.system;
+  const use = (itemIdentifier, more = {}) =>
+    call('actors', 'use', { actorIdentifier: actorId, itemIdentifier, waitMs: 1200, ...more });
+
+  const potion = await copy('pf2e.equipment-srd', 'Healing Potion (Minor)', {
+    system: { quantity: 2 },
+  });
+  const shown = await use(potion, { consume: false });
+  expect(shown.chatMessages?.length > 0, 'showing the potion posted nothing');
+  expect((await read(potion, 'system.quantity')).quantity === 2, 'consume: false used it up');
+  const drunk = await use(potion);
+  expect((await read(potion, 'system.quantity')).quantity === 1, 'the potion was not consumed');
+  expect(drunk.chatMessages?.length > 0, 'drinking the potion posted nothing');
+
+  const entry = await call('documents', 'create', {
+    type: 'Item',
+    parent,
+    data: {
+      name: `${PREFIX}-innate`,
+      type: 'spellcastingEntry',
+      system: { prepared: { value: 'innate' }, tradition: { value: 'divine' } },
+    },
+  });
+  const heal = await copy('pf2e.spells-srd', 'Heal', {
+    system: { location: { value: entry.created[0].id, uses: { value: 2, max: 2 } } },
+  });
+  const cast = await use(heal, { targets: [fight.hero] });
+  expect(cast.targeting?.applied?.[0]?.tokenId === fight.hero, 'the target was not set');
+  expect((await read(heal, 'system.location')).location.uses.value === 1, 'no use was spent');
+  const id = cast.chatMessages?.find(m => m.kind === 'spell-cast')?.id;
+  expect(id, 'no spell in the chat');
+  const unknown = await use('no such item').catch(error => error.message);
+  expect(/not found/.test(unknown), 'an unknown item was accepted');
+
+  const log = await call('chat', 'get-messages', { limit: 20, kinds: ['spell-cast'] });
+  expect(
+    log.events.every(e => e.kind === 'spell-cast'),
+    'kinds is not applied'
+  );
+  expect(log.events.at(-1)?.id === id, 'the spell is not the last one in the log');
+  const older = await call('chat', 'get-messages', { limit: 3, beforeId: id });
+  expect(older.count <= 3 && !older.events.some(e => e.id === id), 'beforeId is not applied');
+});
+
+await step('chat.request-rolls', async () => {
+  if (!canWrite) skip('read only');
+  const { ownership } = await call('actors', 'list-ownership', {});
+  const player = ownership?.[0]?.ownership?.[0]?.userName;
+  if (!player) skip('the world has no players');
+  const ask = isPublic =>
+    call('chat', 'request-rolls', {
+      rollType: 'skill',
+      rollTarget: 'perception',
+      targetPlayer: player,
+      isPublic,
+      userConfirmedVisibility: true,
+      flavor: PREFIX,
+    });
+  try {
+    expect(/success/.test(await ask(false)), 'the request was not sent');
+  } catch (error) {
+    if (!/not currently logged in/.test(error.message)) throw error;
+    return `${player} is offline: refused as expected`;
+  }
+  const { events } = await call('chat', 'get-messages', { limit: 5 });
+  expect(
+    events.some(e => e.visibility === 'whisper'),
+    'a private request is not a whisper'
+  );
+  return `sent to ${player}`;
+});
+
+await step('actors.set-ownership + remove-ownership', async () => {
+  if (!actorId || !canDelete) skip('no test actor, or no full access');
+  const level = async () => {
+    const { ownership } = await call('actors', 'list-ownership', { actorIdentifier: actorId });
+    return ownership[0].ownership[0];
+  };
+  const player = (await level())?.userName;
+  if (!player) skip('the world has no players');
+  const who = { actorIdentifier: actorId, playerIdentifier: player };
+  await call('actors', 'set-ownership', { ...who, permissionLevel: 'OBSERVER' });
+  expect((await level()).permission === 'OBSERVER', 'not set');
+  await call('actors', 'remove-ownership', { ...who, confirmRemoval: true });
+  expect((await level()).permission === 'NONE', 'not removed');
+});
+
+await step('journals.create-quest + update-quest + link-quest', async () => {
+  if (!canWrite) skip('read only');
+  const quest = await call('journals', 'create-quest', {
+    questTitle: `${PREFIX}-quest`,
+    questDescription: 'Find the lost bell of the lighthouse.',
+    questType: 'side',
+    difficulty: 'easy',
+    location: 'Lighthouse',
+    folderName: `${PREFIX}-quests`,
+    additionalPages: [{ name: 'Clues', content: '<p>first clue</p>' }],
+  });
+  const { journalId } = quest;
+  expect(journalId, 'no journal id');
+  track('JournalEntry', journalId);
+  questFolders.push(`${PREFIX}-quests`);
+  const text = async () =>
+    JSON.stringify(await call('journals', 'list', { journalId, includeContent: true }));
+  const pages = await call('documents', 'list', {
+    type: 'JournalEntryPage',
+    parent: { type: 'JournalEntry', id: journalId },
+  });
+  expect(pages.total === 2, `${pages.total} pages, not 2`);
+  expect((await text()).includes('lost bell'), 'the description is not in the journal');
+  await call('journals', 'update-quest', {
+    journalId,
+    newContent: 'The bell rang at midnight.',
+    updateType: 'progress',
+  });
+  let now = await text();
+  expect(now.includes('rang at midnight') && now.includes('lost bell'), 'the update lost text');
+  await call('journals', 'link-quest', {
+    journalId,
+    npcName: `${PREFIX}-npc`,
+    relationship: 'quest_giver',
+  });
+  now = await text();
+  expect(now.includes(`${PREFIX}-npc`) && now.includes('rang at midnight'), 'the link lost text');
+  const search = await call('journals', 'search', { searchQuery: 'rang at midnight' });
+  expect(JSON.stringify(search).includes(journalId), 'searching does not find the quest');
+});
+await step('journals.create-dashboard', async () => {
+  if (!canWrite) skip('read only');
+  const r = await call('journals', 'create-dashboard', {
+    campaignTitle: `${PREFIX}-campaign`,
+    campaignDescription: 'A short campaign.',
+    template: 'five-part-adventure',
+  });
+  expect(r.dashboardJournalId, 'no journal id');
+  track('JournalEntry', r.dashboardJournalId);
+  questFolders.push(`${PREFIX}-campaign`);
+  const listed = await call('journals', 'list', {
+    journalId: r.dashboardJournalId,
+    includeContent: true,
+  });
+  expect(JSON.stringify(listed).includes('A short campaign'), 'the dashboard is empty');
+  return `${r.campaignStructure?.parts?.length} parts`;
+});
+
+await step('audio.control (play, stop, one sound, mode)', async () => {
+  if (!canWrite) skip('read only');
+  const made = await call('documents', 'create', {
+    type: 'Playlist',
+    data: {
+      name: `${PREFIX}-music`,
+      sounds: ['a', 'b'].map(name => ({ name, path: 'sounds/none.ogg', volume: 0 })),
+    },
+  });
+  const id = made.created?.[0]?.id;
+  expect(id, 'playlist not created');
+  track('Playlist', id);
+  const control = (command, sound) =>
+    call('audio', 'control', { playlist: `${PREFIX}-music`, command, ...(sound ? { sound } : {}) });
+  const state = async () => {
+    const { data } = await call('documents', 'get', {
+      type: 'Playlist',
+      id,
+      fields: ['playing', 'mode', 'sounds'],
+    });
+    return { ...data, on: (data.sounds ?? []).filter(s => s.playing).map(s => s.name) };
+  };
+  await control('play');
+  expect((await state()).playing === true, 'not playing');
+  await control('stop');
+  expect((await state()).playing === false, 'not stopped');
+  await control('play-sound', 'b');
+  expect((await state()).on.join() === 'b', 'sound b is not the one that plays');
+  await control('stop-sound', 'b');
+  expect((await state()).on.length === 0, 'sound b still plays');
+  const { mode } = await state();
+  await control('cycle-mode');
+  expect((await state()).mode !== mode, 'the mode did not change');
+});
+
+await step('macros.execute', async () => {
+  if (!canWrite) skip('read only');
+  const made = await call('documents', 'create', {
+    type: 'Macro',
+    data: { name: `${PREFIX}-run`, type: 'script', command: 'return `${args.word}!`;' },
+  });
+  track('Macro', made.created[0].id);
+  let r;
+  try {
+    r = await call('macros', 'execute', { macro: `${PREFIX}-run`, args: { word: 'hello' } });
+  } catch (error) {
+    if (/not allowed|switched off|script and macro/i.test(error.message))
+      skip('scripts are not allowed');
+    throw error;
+  }
+  expect(r.result === 'hello!', `the macro returned ${JSON.stringify(r.result)}`);
+});
+
+await step('world.permissions', async () => {
+  const { worldPermissions } = await call('world', 'permissions');
+  expect(Array.isArray(worldPermissions?.PLAYER), 'no permissions of players');
+  if (!actorId) return;
+  const one = await call('world', 'permissions', { identifier: actorId, documentType: 'Actor' });
+  expect(JSON.stringify(one).includes(actorId), 'nothing about the actor asked for');
+});
+await step('time.status', async () => {
+  const r = await call('time', 'status');
+  if (r.success === false) {
+    expect(/Simple Calendar Reborn is not active/.test(r.error), `unexpected: ${r.error}`);
+    return 'refused as expected: Simple Calendar Reborn is not installed';
+  }
+  expect(['started', 'paused', 'stopped'].includes(r.status), `status is ${r.status}`);
+});
+await step('images.upload', async () => {
+  if (!withUpload) skip('run with --upload; the file stays on the server');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-live-check-'));
+  try {
+    const file = path.join(dir, `${PREFIX}.png`);
+    const dot =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    fs.writeFileSync(file, Buffer.from(dot, 'base64'));
+    const r = await call('images', 'upload', { path: file, subfolder: PREFIX });
+    expect(r.path?.endsWith('.png'), 'no path in the answer');
+    leftovers.push(`the uploaded ${r.path} (Foundry has no way to delete files)`);
+    return r.path;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+if (gmView) {
+  await call('scenes', 'activate', { scene_identifier: gmView.viewed, mode: 'view' }).catch(error =>
+    leftovers.push(`the GM browser still shows the test scene: ${error.message}`)
+  );
+}
+
 // --- data from a file, flags, diagnostics, windows ----------------------------------------------
 await step('documents.create + update from a file', async () => {
   if (!canWrite) skip('read only');
@@ -1268,22 +1632,37 @@ if (messagesBefore) {
   const code = `const before = new Set(${JSON.stringify(messagesBefore)});
     const mine = game.messages.filter(m => !before.has(m.id) && m.author === game.user &&
       !/MCP execute-script/.test(m.content) && (m.rolls.length || Object.keys(m.flags).length ||
-      JSON.stringify(m.toObject()).includes('${PREFIX}')) && !m.content.includes('live check</b>'));
+      JSON.stringify(m.toObject()).includes('${PREFIX}')));
     await ChatMessage.deleteDocuments(mine.map(m => m.id)); return mine.length;`;
   const { result } = await call('macros', 'run-script', { code });
-  results.push({ name: 'clean up the chat cards', status: 'pass', detail: `${result} removed` });
+  console.log(`      ${result} chat cards of this run removed`);
 } else if (canWrite) {
   leftovers.push('chat cards of this run (scripts are not allowed, so they stay)');
 }
 
-// --- report ---------------------------------------------------------------------------------
-const width = Math.max(...results.map(r => r.name.length));
-for (const r of results) {
-  console.log(`${r.status.padEnd(5)} ${r.name.padEnd(width)}  ${r.detail}`);
+for (const folder of questFolders) {
+  await deleteFolder('JournalEntry', folder).catch(error =>
+    leftovers.push(`JournalEntry folder "${folder}": ${String(error.message).slice(0, 80)}`)
+  );
 }
-// The chat message is announced; anything else left behind is a failure.
+if (withReload) {
+  await step('world.reload (the bridge comes back by itself)', async () => {
+    await call('world', 'reload');
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    const until = Date.now() + 90_000;
+    while (Date.now() < until) {
+      const back = await call('world', 'info').catch(() => undefined);
+      if (back?.id) return;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    throw new Error('the bridge did not come back within 90 s');
+  });
+}
+
+// --- report ---------------------------------------------------------------------------------
+// Cards that cannot be removed and the upload are announced; anything else is a failure.
 const undeleted = canDelete
-  ? leftovers.filter(l => !/^(one chat message|chat cards)/.test(l)).length
+  ? leftovers.filter(l => !/^(chat cards|the uploaded)/.test(l)).length
   : 0;
 const failed = results.filter(r => r.status === 'FAIL').length + undeleted;
 console.log(

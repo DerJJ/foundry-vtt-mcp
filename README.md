@@ -118,6 +118,21 @@ No environment variables are needed for the usual setup:
 | `FOUNDRY_MCP_CONTROL_PORT`      | `31414`        | Channel between the server processes.                                                      |
 | `FOUNDRY_WEBRTC_SIGNALING_PORT` | `31416`        | WebRTC signalling.                                                                         |
 
+### Foundry behind HTTPS, or on The Forge
+
+The browser makes the connection, so it does not matter where Foundry runs. What matters is the GM's PC: the browser with the GM tab and the MCP server have to be on the same machine.
+
+1. **Connection type.** _Auto_ picks WebRTC on an HTTPS page. If that does not connect, set **Module Settings → Foundry MCP Bridge → Connection Type** to _WebSocket_, with host `localhost`. An HTTPS page may open `ws://localhost`.
+2. **The browser asks.** Chrome and Edge from version 147 ask for permission before a public website may reach your own PC. Allow it for your Foundry address. If you clicked it away, the setting is in the site information next to the address.
+3. **On The Forge**, the module folder cannot be copied by hand:
+   - Install Foundry on your PC once, put the module into its `Data/modules/foundry-mcp-bridge` as in step 2, and upload it with The Forge's **Import Wizard**. Switch off the option to take packages from the Bazaar, because the Bazaar has the original project's version, if any.
+   - Or publish the module as a zip with its `module.json` and use **Install From Manifest** in the Bazaar. The manifest in this repository points to the releases of this fork, so it works as soon as there is one.
+   - Then enable the module in the world. Uploaded images go to your Forge Assets Library.
+
+Only a **GM** can connect the bridge. To use it in someone else's game, that GM has to install the module and run the MCP server on their own PC; a player cannot.
+
+> The Forge part is written from The Forge's documentation and this module's code. It has not been tried on The Forge yet. HTTPS with a self-hosted Foundry is how the bridge runs for the maintainers.
+
 ### 4. Check that it works
 
 1. Start or restart your AI client. It starts the server.
@@ -146,10 +161,13 @@ npm run build
 ```bash
 npm test                    # unit tests of server and module
 npm run typecheck
-npm run test:backend:smoke  # talks to the backend that is running on port 31414
+npm run test:mcp:schema     # the built tool list: loads, valid schemas, same as the snapshot
+npm run test:live -- --world=<world id>   # every tool against the connected Foundry world
 ```
 
-`npm run test:backend:smoke` checks whichever backend is running, which is not necessarily the one you just built. `npm run test:mcp:schema` is out of date: it loads tool files from before the restructure and fails.
+`test:live` creates test objects named `zz-mcp-check` in the connected world, runs a small fight in a scene of its own, and removes everything again. Use a test world; `--world` makes it stop in any other. It needs a GM tab with the bridge connected, _Full access_ and scripts allowed for the complete run. `--reload` also reloads the GM tab, `--upload` also uploads an image, which stays on the server.
+
+`npm run test:backend:smoke` checks whichever backend is running on port 31414, which is not necessarily the one you just built.
 
 ### Windows and Mac installers
 

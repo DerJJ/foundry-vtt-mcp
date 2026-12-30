@@ -43,7 +43,7 @@ What is more than a data change on an actor: a compact view, using an item or ca
 | `remove-ownership` | write | all | **actorIdentifier**, **playerIdentifier**, confirmRemoval | Remove ownership permissions (set to NONE) for specific actors and players. |
 | `list-ownership` | read | all | actorIdentifier, playerIdentifier | List current ownership permissions for actors, showing which players have what access levels. |
 | `party-status` | read | all | includeFeatures | Compact live status of all player characters in one call (dnd5e or pf2e). |
-| `creature-card` | read | all | target, actor, sceneIdentifier | Compact stat block with derived values for a token on the scene (target) or a world actor (actor: name, id or uuid): CR, HP, AC, initiative, speed, abilities, proficient saves and skills, senses, resistances/immunities, legendary actions, and actions with activation, to-hit, save DC, damage, uses or recharge. |
+| `creature-card` | read | all | target, actor, sceneIdentifier | Compact stat block (dnd5e or pf2e) with derived values for a token on the scene (target) or a world actor (actor: name, id or uuid): CR, HP, AC, initiative, speed, abilities, proficient saves and skills, senses, resistances/immunities, legendary actions, and actions with activation, to-hit, save DC, damage, uses or recharge. |
 | `import` | write | dsa5 | jsonPayload, filePath, strategy, resolveItems, addToScene, updateExisting, existingActorIdentifier, strict | Create an actor from an outside format (DSA5: Optolith, custom JSON). |
 
 ## `compendium`

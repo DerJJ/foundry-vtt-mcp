@@ -14,7 +14,12 @@ This is a fork of [adambdooley/foundry-vtt-mcp](https://github.com/adambdooley/f
 - **Fixed: `combat` `initiative` hung on pf2e**, waiting for a roll dialog in the GM browser.
 - **Fixed: `combat` `advance` could undo itself** when turns were changed in quick succession. It now waits until the updates of a turn change have arrived.
 - `diagnostics` `errors` believes Foundry when it names the package of a failed hook listener, instead of crediting the bridge. The last German messages are English.
-- `npm run test:live` runs a whole fight in a scene of its own (all eight `combat` actions and hidden rolls), covers the additions, takes `--world=<id>` to refuse any other world, and checks that the copies it made are really gone.
+- **Fixed: `actors` `creature-card` works on pf2e.** It read D&D 5e data only and failed. It now gives level, defences, strikes with damage, abilities with their DCs and spellcasting.
+- **Fixed: `actors` `use` consumes a pf2e consumable** (`consume: false` still only shows its card).
+- **Fixed: roll requests go to the character assigned to the player**, not to the first actor the player owns, which could be a merchant. A private custom roll was public.
+- **Fixed: `journals` `link-quest`** reported success without adding the NPC, because Foundry stores the HTML slightly differently. `scenes` `ping` waited for an animation that a background tab never shows. Conditions have their readable name and are found by it.
+- `npm run test:mcp:schema` checks the current tool list; it had loaded files that no longer exist.
+- `npm run test:live` calls every action that works in the world, with a whole fight in a scene of its own. It takes `--world=<id>` to refuse any other world, and checks that what it made is really gone.
 - The tool count limit in the tests is 17, and the listing budget 21,500 characters.
 
 ### Breaking

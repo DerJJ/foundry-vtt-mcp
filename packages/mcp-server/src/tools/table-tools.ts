@@ -246,7 +246,7 @@ export class TableTools {
       {
         name: 'creature-card',
         description:
-          'Compact stat block with derived values for a token on the scene (target) or a world actor (actor: name, id or uuid): ' +
+          'Compact stat block (dnd5e or pf2e) with derived values for a token on the scene (target) or a world actor (actor: name, id or uuid): ' +
           'CR, HP, AC, initiative, speed, abilities, proficient saves and skills, senses, resistances/immunities, legendary actions, ' +
           'and actions with activation, to-hit, save DC, damage, uses or recharge. For quick reference at the table.',
         inputSchema: {

@@ -55,6 +55,8 @@ npm run build
 1. Copy `module.json`, `dist/`, `lang/`, `styles/`, `templates/` and `scripts/` from `packages/foundry-module` into `Data/modules/foundry-mcp-bridge` of your Foundry installation. Keep that folder name.
 2. Restart the Foundry server, then enable "Foundry MCP Bridge" in your world's Module Management.
 
+Foundry behind HTTPS or on The Forge needs a few more steps: see the [README](README.md#foundry-behind-https-or-on-the-forge).
+
 Once a release exists, the manifest URL `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json` installs it through Foundry's **Install Module** dialog instead.
 
 ### Connect your AI client
