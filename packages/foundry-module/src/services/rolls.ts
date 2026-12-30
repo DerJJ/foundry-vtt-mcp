@@ -4,6 +4,31 @@ import { validateFoundryState } from './support.js';
 import { escapeHTML } from '../escape-html.js';
 import { pf2eModifier, pf2eStatistic } from '../systems/pf2e/rolls.js';
 
+/**
+ * Posts a roll for everybody, or whispered to the given users. The visibility of a roll message
+ * replaces the recipients it is given, so they are put back before the message is created: a
+ * player whose request the GM rolls has to see the result too.
+ */
+export async function postRoll(roll: any, data: any, whisper: readonly string[]): Promise<void> {
+  const mode = visibilityOption(whisper.length ? 'gm' : 'public');
+  const message = await roll.toMessage(data, { ...mode, create: false });
+  const source = typeof message?.toObject === 'function' ? message.toObject() : message;
+  await ChatMessage.create(whisper.length ? { ...source, whisper: [...whisper] } : source);
+}
+
+/**
+ * The character a player rolls for: the one assigned to them, otherwise a character they own.
+ * Players often own other actors too, such as merchants and loot; those never roll.
+ */
+export function characterOf(user: any): any {
+  if (!user || user.isGM) return undefined;
+  if (user.character) return user.character;
+  const owned = (game.actors as any)?.filter?.(
+    (actor: any) => actor.type === 'character' && actor.testUserPermission(user, 'OWNER')
+  );
+  return owned?.[0];
+}
+
 export class RollService {
   // Private storage for tracking roll button processing states
   private rollButtonProcessingStates: Map<string, boolean> = new Map();
@@ -209,10 +234,7 @@ export class RollService {
       }
 
       // Find the player's character for roll calculations
-      const playerCharacter = game.actors?.find((actor: Actor) => {
-        if (!user) return false;
-        return actor.testUserPermission(user, 'OWNER') && !user.isGM;
-      });
+      const playerCharacter = characterOf(user);
 
       return {
         found: true,
@@ -243,10 +265,7 @@ export class RollService {
         }
 
         // Find the player's character for roll calculations
-        const playerCharacter = game.actors?.find((actor: Actor) => {
-          if (!user) return false;
-          return actor.testUserPermission(user, 'OWNER') && !user.isGM;
-        });
+        const playerCharacter = characterOf(user);
 
         return {
           found: true,
@@ -277,9 +296,14 @@ export class RollService {
 
     if (character) {
       // Find the actual player owner (not GM) of this character
-      const ownerUser = allUsers.find(
-        (u: User) => character.testUserPermission(u, 'OWNER') && !u.isGM
+      const owners = allUsers.filter(
+        (u: User) => !u.isGM && character.testUserPermission(u, 'OWNER')
       );
+      // Several players can own a character; the one who plays it is asked, then one who is online.
+      const ownerUser =
+        owners.find((u: any) => u.character?.id === character.id) ??
+        owners.find((u: User) => u.active) ??
+        owners[0];
 
       if (ownerUser) {
         const isOwnerActive = ownerUser.active;
@@ -620,7 +644,6 @@ export class RollService {
         const character = characterId ? game.actors?.get(characterId) : null;
 
         // Use the modern Foundry v13 approach with roll.toMessage()
-        const rollMode = isPublic ? 'publicroll' : 'whisper';
         const whisperTargets: string[] = [];
 
         if (!isPublic) {
@@ -642,14 +665,9 @@ export class RollService {
         const messageData: any = {
           speaker: ChatMessage.getSpeaker({ actor: character }),
           flavor: `${rollLabel} ${isGmRoll ? '(GM Override)' : ''}`,
-          ...(whisperTargets.length > 0 ? { whisper: whisperTargets } : {}),
         };
 
-        // Use roll.toMessage() with proper rollMode
-        await roll.toMessage(messageData, {
-          create: true,
-          rollMode,
-        });
+        await postRoll(roll, messageData, whisperTargets);
 
         // Update the ChatMessage to reflect rolled state
         const buttonId = button.data('button-id');
