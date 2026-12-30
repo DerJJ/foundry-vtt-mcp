@@ -21,7 +21,7 @@ AI client ──stdio──> MCP server ──:31415──> Foundry module (GM b
 
 ## Upgrading from v0.8.6
 
-Version 1.0 replaces the 50 tools with 15 domain tools, **without aliases**. Old prompts and saved instructions that name a tool such as `search-compendium` need to be updated: [docs/TOOLS.md](docs/TOOLS.md#migration-from-the-50-tools-of-v086) lists where every old tool went.
+Version 1.0 replaces the 50 tools with 17 domain tools, **without aliases**. Old prompts and saved instructions that name a tool such as `search-compendium` need to be updated: [docs/TOOLS.md](docs/TOOLS.md#migration-from-the-50-tools-of-v086) lists where every old tool went.
 
 Check the module settings after the update:
 
@@ -29,11 +29,11 @@ Check the module settings after the update:
 - **Allow script and macro execution** is off and stays off until you switch it on.
 - **Image generation (ComfyUI)** is off by default.
 
-> **No releases yet.** This fork publishes no GitHub releases at the moment, so the installer and the manifest URL do not work. Install from source as described in the [README](README.md#installation); the steps below cover the same ground in less detail.
+> **The tested way is to install from source**, as described in the [README](README.md#installation); option 2 covers the same ground in less detail. The installers are built automatically and have not been tried by hand.
 
-## Option 1: Windows installer (needs a release)
+## Option 1: Windows installer
 
-1. Download the latest `FoundryMCPServer-Setup.exe` from [Releases](https://github.com/DerJJ/foundry-vtt-mcp/releases).
+1. Download the latest `FoundryMCPServer-Setup-*.exe` from [Releases](https://github.com/DerJJ/foundry-vtt-mcp/releases).
 2. Run it. It installs the MCP server with its own Node.js runtime, configures Claude Desktop and optionally installs the Foundry module.
 3. Restart Claude Desktop.
 4. Enable "Foundry MCP Bridge" in your world's Module Management.
@@ -56,7 +56,7 @@ npm run build
 
 Foundry behind HTTPS or on The Forge needs a few more steps: see the [README](README.md#foundry-behind-https-or-on-the-forge).
 
-Once a release exists, the manifest URL `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json` installs it through Foundry's **Install Module** dialog instead.
+Instead of copying, the manifest URL `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json` installs the latest release through Foundry's **Install Module** dialog.
 
 ### Connect your AI client
 

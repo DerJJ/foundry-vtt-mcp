@@ -19,7 +19,7 @@ The Foundry MCP Bridge enables natural AI conversations with your Foundry VTT ga
 
 ## Installation
 
-This fork publishes **no GitHub releases** at the moment, so the installers and the manifest link below do not work yet. Install from source: it takes a few minutes and is how the bridge runs for the maintainers. The steps are written so that an AI agent with a shell can follow them.
+Install from source: this is the tested way. It takes a few minutes and is how the bridge runs for the maintainers. The steps are written so that an AI agent with a shell can follow them.
 
 ### How the pieces fit
 
@@ -77,7 +77,7 @@ Then:
 1. **Restart the Foundry server** (or the container): Foundry reads the module list when it starts.
 2. In your world, enable **Foundry MCP Bridge** under Manage Modules.
 3. In **Module Settings → Foundry MCP Bridge**, choose the **Access level** (_Read only_, _Read & write_, or _Full access_ to also delete). Switch on **Allow script and macro execution** only if the AI may run JavaScript in your browser.
-4. Do not use Foundry's "update" button for this module. `module.json` points at release downloads that do not exist yet.
+4. Do not use Foundry's "update" button for a module built from source: it replaces your build with the latest [release](https://github.com/DerJJ/foundry-vtt-mcp/releases).
 
 ### 3. Connect your AI client
 
@@ -125,7 +125,7 @@ The browser makes the connection, so it does not matter where Foundry runs. What
 2. **The browser asks.** Chrome and Edge from version 147 ask for permission before a public website may reach your own PC. Allow it for your Foundry address. If you clicked it away, the setting is in the site information next to the address.
 3. **On The Forge**, the module folder cannot be copied by hand:
    - Install Foundry on your PC once, put the module into its `Data/modules/foundry-mcp-bridge` as in step 2, and upload it with The Forge's **Import Wizard**. Switch off the option to take packages from the Bazaar, because the Bazaar has the original project's version, if any.
-   - Or publish the module as a zip with its `module.json` and use **Install From Manifest** in the Bazaar. The manifest in this repository points to the releases of this fork, so it works as soon as there is one.
+   - Or use **Install From Manifest** in the Bazaar with `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json`, which installs the latest release of this fork. Use a server of the same version.
    - Then enable the module in the world. Uploaded images go to your Forge Assets Library.
 
 Only a **GM** can connect the bridge. To use it in someone else's game, that GM has to install the module and run the MCP server on their own PC; a player cannot.
@@ -170,7 +170,7 @@ npm run test:live -- --world=<world id>   # every tool against the connected Fou
 
 ### Windows and Mac installers
 
-The installers (`FoundryMCPServer-Setup-*.exe`, `FoundryMCPServer-*.dmg`) and the manifest URL `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json` only work once this fork publishes a release. [Video guide for the Windows installer](https://youtu.be/Se04A21wrbE) (original project).
+The installers (`FoundryMCPServer-Setup-*.exe`, `FoundryMCPServer-*.dmg`) and the manifest URL `https://github.com/DerJJ/foundry-vtt-mcp/releases/latest/download/module.json` come from this fork's [releases](https://github.com/DerJJ/foundry-vtt-mcp/releases). The installers are built automatically and have not been tried by hand; a release may lack the Mac one. [Video guide for the Windows installer](https://youtu.be/Se04A21wrbE) (original project).
 
 ### Getting Started
 

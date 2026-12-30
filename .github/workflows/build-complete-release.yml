@@ -361,7 +361,11 @@ jobs:
   create-release:
     needs: [build-nsis, build-mac-pkg]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    # The Mac build may fail for lack of a hosted runner. The release then goes out without the DMG;
+    # add it later by re-running the failed jobs of the tag's run.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build-nsis.result == 'success' }}
+    permissions:
+      contents: write
     env:
       FOUNDRY_PACKAGE_RELEASE_TOKEN: ${{ secrets.FOUNDRY_PACKAGE_RELEASE_TOKEN }}
 
@@ -402,6 +406,7 @@ jobs:
         path: installer/build/
 
     - name: Download Mac DMG artifact
+      if: needs.build-mac-pkg.result == 'success'
       uses: actions/download-artifact@v6
       with:
         name: foundry-mcp-server-dmg-${{ env.PACKAGE_VERSION }}
@@ -472,9 +477,11 @@ jobs:
 
           AI-powered campaign management for Foundry VTT through MCP. **Compatible with Foundry VTT v13 and v14.** Verified on Pathfinder 2e and D&D 5e.
 
-          **Upgrading from v0.8.6:** the 50 tools were replaced by 15 domain tools, without aliases. See the migration table in [docs/TOOLS.md](https://github.com/DerJJ/foundry-vtt-mcp/blob/master/docs/TOOLS.md) and the new "Access level" setting in the module. The full list of changes is in the [changelog](https://github.com/DerJJ/foundry-vtt-mcp/blob/master/CHANGELOG.md).
+          **Upgrading from v0.8.6:** the 50 tools were replaced by 17 domain tools, without aliases. See the migration table in [docs/TOOLS.md](https://github.com/DerJJ/foundry-vtt-mcp/blob/master/docs/TOOLS.md) and the new "Access level" setting in the module. The full list of changes is in the [changelog](https://github.com/DerJJ/foundry-vtt-mcp/blob/master/CHANGELOG.md).
 
           ### Installation Options
+
+          > **The installers are built automatically and have not been tried by hand for this version.** The tested way is to install from source, as the [README](https://github.com/DerJJ/foundry-vtt-mcp#installation) describes. The Forge is untested too. If no `.dmg` is listed below, the Mac build was not available.
 
           **Windows Users:**
           - Download `FoundryMCPServer-Setup-${{ github.ref_name }}.exe`
@@ -503,7 +510,7 @@ jobs:
           4. Ask it to call the `world` tool with `capabilities`
 
           ### Features
-          - 15 domain tools with an `action` each; `describe` lists the actions of the world's game system
+          - 17 domain tools with an `action` each; `describe` lists the actions of the world's game system
           - Access levels (Read only, Read & write, Full access) and a separate switch for running scripts
           - Multi-system support: Pathfinder 2e and D&D 5e verified; DSA5, WFRP4e, Cosmere RPG and Mongoose Traveller 2e included but unverified
           - One `documents` tool for actors, items, scenes, journals, playlists, macros, folders and pack entries; plus combat, chat, modules and more

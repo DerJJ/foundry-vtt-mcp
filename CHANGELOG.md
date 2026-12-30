@@ -1,4 +1,4 @@
-## v1.0.0 (unreleased)
+## v1.0.0
 
 This is a fork of [adambdooley/foundry-vtt-mcp](https://github.com/adambdooley/foundry-vtt-mcp) v0.8.6, reworked and extended; see [docs/CREDITS.md](docs/CREDITS.md) for the original author, the contributors and the community forks whose work was ported.
 
@@ -24,7 +24,7 @@ This is a fork of [adambdooley/foundry-vtt-mcp](https://github.com/adambdooley/f
 
 ### Breaking
 
-- **50 tools became 15 domain tools** (`world`, `documents`, `actors`, `compendium`, `scenes`, `tokens`, `combat`, `chat`, `journals`, `modules`, `settings`, `time`, `audio`, `macros`, `images`), about 75 actions. Each takes `{ "action", "params" }`; `describe` returns the parameters of an action, or the actions of the world's game system. The tool descriptions and schemas a client loads shrink from about 75,000 to about 19,000 characters. The old tool names are gone with no aliases: [docs/TOOLS.md](docs/TOOLS.md) maps every old tool to its new tool and action. See ADR-0004.
+- **50 tools became 17 domain tools** (`world`, `documents`, `actors`, `compendium`, `scenes`, `tokens`, `combat`, `chat`, `journals`, `modules`, `settings`, `time`, `audio`, `macros`, `images`, `diagnostics`, `ui`), 79 actions. Each takes `{ "action", "params" }`; `describe` returns the parameters of an action, or the actions of the world's game system. The tool descriptions and schemas a client loads shrink from about 75,000 to about 21,000 characters. The old tool names are gone with no aliases: [docs/TOOLS.md](docs/TOOLS.md) maps every old tool to its new tool and action. See ADR-0004.
 - **Access level replaces "Allow Write Operations".** One world setting, _Read only_, _Read & write_ (default) or _Full access_. Deleting needs Full access, which the old setting never asked for. Script and macro execution has its own checkbox, off by default. See ADR-0005. Change it under Module Settings, Foundry MCP Bridge.
 - **Image generation (ComfyUI) is off by default.** Switch it on under Module Settings. The tool is always listed and refuses while the setting is off.
 - **One chat post.** `chat` `post` and `post-rich` are now one action. `post` speaks as an actor or token (bubble, chat log or whisper, as before); without a speaker the message is from the GM. `html: true` keeps HTML in the text (off by default: HTML is escaped), and `style` (`ic`, `ooc`, `emote`) sets the kind of chat-log message. `post-rich`'s `speaker` is now `actorIdentifier`.
