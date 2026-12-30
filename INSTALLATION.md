@@ -45,7 +45,6 @@ Check the module settings after the update:
 ```bash
 git clone https://github.com/DerJJ/foundry-vtt-mcp.git
 cd foundry-vtt-mcp
-git checkout refactor/documents-tool   # the current version; master is older
 npm install
 npm run build
 ```

@@ -43,7 +43,6 @@ AI client ──stdio──> MCP server (this PC) ──ws://localhost:31415─�
 ```bash
 git clone https://github.com/DerJJ/foundry-vtt-mcp.git
 cd foundry-vtt-mcp
-git checkout refactor/documents-tool   # the current version; master is older
 npm install
 npm run build
 ```
